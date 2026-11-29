@@ -49,9 +49,9 @@ export function diagnosticsText({ summary, stalls, log, filter, more }: {
   const per = duration(s.bucketMs)
   out.push('', `== Health, the highest per ${per} (free memory the lowest), from a sample every 10 s`)
   if (!s.samples.length) out.push('No samples in this time.')
-  else out.push(...table(['time', 'stuck%', 'cpu%', 'serverMB', 'freeMB', 'totalMB', 'roomMB', 'capMB', 'people', 'lockMs', 'dbMs', 'reqMs', 'lagMs'],
+  else out.push(...table(['time', 'stuck%', 'cpu%', 'serverMB', 'freeMB', 'totalMB', 'roomMB', 'capMB', 'swapMB', 'stall%', 'people', 'lockMs', 'dbMs', 'reqMs', 'lagMs'],
     s.samples.map((x) => [stamp(x.time, false), ...[closeness(x), x.cpuPct, x.memoryMb, x.hostFreeMb, x.hostTotalMb, x.roomMemoryMb,
-      x.roomLimitMb, x.people, x.lockMs, x.dbMs, x.requestMs, x.lagMs].map(num)])))
+      x.roomLimitMb, x.roomSwapMb, x.roomStalledPct, x.people, x.lockMs, x.dbMs, x.requestMs, x.lagMs].map(num)])))
   out.push('stuck% is the worst of lockMs (stuck at 5000), dbMs (3000), reqMs (15000) and lagMs (2000) against those.')
 
   out.push('', `== AniList per ${per}`)

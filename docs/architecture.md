@@ -229,7 +229,10 @@ room, msg, attrs as JSON). Kinds:
   (counted without waiting for a room's lock), the memory of the room that
   uses the most and its cap (each room's helper, `worker/window-title.py`,
   is asked every 10 seconds; a program the kernel ended there for lack of
-  memory is a warning, `out of memory: programs ended`; an admin's snapshot
+  memory is a warning, `out of memory: programs ended`, with whether it was
+  the browser itself; tabs unloaded and a browser that started again are
+  `room memory: …` events, with how many and the memory, swap and stalls,
+  never which pages; an admin's snapshot
   asks it `GET /memory/detail` for what makes that memory up: anon, file
   cache, shared memory, `/dev/shm`, times at the cap, and the programs by
   name with their resident memory, never their arguments or windows),
@@ -393,22 +396,49 @@ the non-root server also needs the socket's group via `DOCKER_GID` (see
 A room's container has a memory cap (`ROOM_MEMORY`, `mem_limit` in
 `compose.yaml`): `./cozycast.sh start` gives the rooms all but 1200 MB of
 the machine (an eighth on a big one), split evenly, as the system and
-Docker alone use about 650 MB. The room does not swap (`memswap_limit`
-equals the cap): at the cap the kernel ends its largest program, usually a
-browser tab, instead of swapping it, which would slow the disk and the
-server with it for minutes.
+Docker alone use about 650 MB. At the cap the kernel ends a program of the
+room: Firefox marks those of its tabs to go first (`oom_score_adj`), those
+of tabs nobody looks at before the one in front, as otherwise it would be
+the largest, Firefox itself. The room does not swap unless
+`ROOM_SWAP` is set (`memswap_limit` is the two together).
 
 So that tabs left open do not reach the cap, the room's Firefox unloads
 tabs nobody looks at (`worker/firefox/mozilla.cfg`, which may run code in
 Firefox as `worker/firefox/autoconfig.js` turns off AutoConfig's sandbox;
-only root can change either). Every 10 seconds: a tab not looked at for 30
-minutes (`cozycast.tabs.unload_idle_minutes`), and above 75 % of the cap
-(`cozycast.tabs.unload_above_percent`, as the room's helper reports it,
-`GET /memory`) the tab looked at least recently, one at a time. Firefox's
-own unloading goes by the whole machine's memory, which in a container
-says nothing of the cap. An unloaded tab stays in the tab bar and loads
-again when clicked; the tab in front, one playing sound and one that asks
-before it is left are kept, a pinned tab only goes by the cap.
+only root can change either). Firefox's own unloading goes by the whole
+machine's memory, which in a container says nothing of the cap. An unloaded
+tab stays in the tab bar and loads again when clicked; as a video takes
+long to, tabs go no sooner than needed. The room's helper (`GET /memory`)
+reports what the kernel cannot drop (without file cache) and the swap in
+use; Firefox compares the sum with the cap and the swap allowed:
+
+- Above 85 % (`cozycast.tabs.unload_above_percent`; 0 = never unload): one
+  tab every 30 seconds, not one looked at in the last 10 minutes
+  (`cozycast.tabs.keep_minutes`).
+- Above 92 % (`cozycast.tabs.unload_urgent_percent`), or when all of the
+  room's programs stood still for lack of memory for 10 % of the last 10
+  seconds (`memory.pressure`): one every 10 seconds, whenever looked at.
+
+The least recently looked at goes first, one whose page has played sound (a
+paused video) after the others. The tab in front, one playing sound and one
+that asks before it is left are kept.
+
+### Swap for the room
+
+Swap holds what nobody uses, like idle tabs, so that fewer are unloaded: a
+parked YouTube tab was back in 0.1 s, a reloaded page in 4 to 5 s (4 GB
+server, 5 tabs). On plain disk swap, memory in use that does not fit slows
+the disk, and the server with it: with 2 GB of it, 33 % of the time was
+lost. So `ROOM_SWAP` (in `.env`) comes with zswap, which compresses into
+memory (about 3 to 1, counted towards the room's cap on Linux 5.19 and
+newer) and only needs the disk for what does not compress.
+`./cozycast.sh start` turns it on, as a setting of the machine
+(`/etc/tmpfiles.d/cozycast-zswap.conf`, so that it stays on after a
+reboot; asks for root through sudo), and gives a room no swap on a machine
+without zswap or without a swap file. Removing `ROOM_SWAP` takes the swap
+from the rooms; zswap stays until that file is deleted and the machine
+restarted. Keep it small: a page that takes ever more memory has to reach
+the end of it before the kernel ends it.
 
 ## Window title
 

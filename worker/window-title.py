@@ -14,6 +14,7 @@ itself, by naming a window; the server treats it as untrusted text.
 """
 import json
 import os
+import re
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -36,7 +37,10 @@ def memory():
     """The room container's memory, as its cgroup (v2) counts it: what is in
     use without the file cache the kernel drops first (as `docker stats`
     shows it), the cap (None without one) and how many programs the kernel
-    ended for lack of memory. None where the container has no such cgroup."""
+    ended for lack of memory. For unloading tabs (firefox/mozilla.cfg): what
+    the kernel cannot drop, the swap in use and the most it can be, and the
+    percent of the last 10 s in which every program here waited for memory.
+    None where the container has no such cgroup."""
     def read(name):
         with open(f"{CGROUP}/{name}") as f:
             return f.read()
@@ -45,16 +49,70 @@ def memory():
         cap = read("memory.max").strip()
         stat = dict(line.split() for line in read("memory.stat").splitlines())
         events = dict(line.split() for line in read("memory.events").splitlines())
-        return {"used": max(0, current - int(stat.get("inactive_file", 0))),
+        def n(key):
+            return int(stat.get(key, 0))
+        # shmem counts as file, but has nowhere to be dropped to.
+        droppable = n("file") - n("shmem") + n("slab_reclaimable")
+        swap, swap_limit = swap_use()
+        return {"used": max(0, current - n("inactive_file")),
                 "limit": None if cap == "max" else int(cap),
-                "oomKills": int(events.get("oom_kill", 0))}
+                "oomKills": int(events.get("oom_kill", 0)),
+                "needed": max(0, current - max(0, droppable)),
+                "swap": swap, "swapLimit": swap_limit, "stalled": stalled(),
+                "browser": browser(), "tabs": tabs}
     except (OSError, ValueError):
         return None
 
 
+def swap_use():
+    """The room's swap in use, and the most it can be: its own limit, or
+    what the machine has left. (0, 0) without swap."""
+    try:
+        with open(f"{CGROUP}/memory.swap.current") as f:
+            used = int(f.read())
+        with open(f"{CGROUP}/memory.swap.max") as f:
+            limit = f.read().strip()
+        with open("/proc/meminfo") as f:
+            free = next(int(line.split()[1]) * 1024 for line in f if line.startswith("SwapFree:"))
+        most = used + free
+        return used, most if limit == "max" else min(most, int(limit))
+    except (OSError, ValueError, StopIteration):
+        return 0, 0
+
+
+# What Firefox last said of its tabs (GET /memory?loaded=&unloaded=&urgent=,
+# firefox/mozilla.cfg): counts, since it started. Any page there could say
+# so too, so they are for the diagnostics only.
+tabs = {"loaded": 0, "unloaded": 0, "urgent": 0}
+TABS = re.compile(r"/memory\?loaded=(\d{1,6})&unloaded=(\d{1,6})&urgent=(\d{1,6})")
+
+
+def browser():
+    """The process id of Firefox itself (0 = it does not run): another one
+    means it started again."""
+    for pid in os.listdir("/proc"):
+        if pid.isdigit():
+            try:
+                with open(f"/proc/{pid}/comm") as f:
+                    if f.read().strip() == "firefox-bin":
+                        return int(pid)
+            except OSError:
+                pass  # ended meanwhile
+    return 0
+
+
+def stalled():
+    try:
+        with open(f"{CGROUP}/memory.pressure") as f:
+            full = next(line for line in f if line.startswith("full "))
+        return float(dict(v.split("=") for v in full.split()[1:])["avg10"])
+    except (OSError, ValueError, KeyError, StopIteration):
+        return 0  # a kernel that does not measure it
+
+
 # What the cgroup's memory is made of (memory.stat), and what happened at
 # its cap (memory.events); bytes and counts as the kernel has them.
-STAT = ("anon", "file", "shmem", "file_mapped", "active_file", "inactive_file",
+STAT = ("anon", "zswap", "zswapped", "file", "shmem", "file_mapped", "active_file", "inactive_file",
         "kernel", "kernel_stack", "pagetables", "slab", "sock")
 EVENTS = ("high", "max", "oom", "oom_kill")
 
@@ -108,6 +166,9 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 5  # a client that stops talking does not keep its thread
 
     def do_GET(self):
+        if m := TABS.fullmatch(self.path):
+            tabs.update(zip(("loaded", "unloaded", "urgent"), map(int, m.groups())))
+            self.path = "/memory"
         if self.path == "/title":
             body, kind = title(), "text/plain; charset=utf-8"
         elif self.path == "/memory" and (m := memory()) is not None:

@@ -224,10 +224,17 @@ func (s *Server) adminDiagnosticsSnapshot(w http.ResponseWriter, r *http.Request
 		if d.Shm != nil {
 			parts = append(parts, fmt.Sprintf("/dev/shm %s of %s", diag.MB(d.Shm.Used), diag.MB(d.Shm.Size)))
 		}
-		if d.Swap > 0 {
-			parts = append(parts, "swap "+diag.MB(d.Swap))
-		}
 		fmt.Fprintf(&b, "  %s\n", strings.Join(parts, ", "))
+		if d.SwapLimit > 0 {
+			fmt.Fprintf(&b, "  swap %s of %s, compressed by zswap: %s into %s", diag.MB(d.Swap), diag.MB(d.SwapLimit), diag.MB(d.Stat["zswapped"]), diag.MB(d.Stat["zswap"]))
+		} else {
+			fmt.Fprint(&b, "  no swap")
+		}
+		fmt.Fprintf(&b, "; stood still for memory %.1f %% of the last 10 s\n", d.Stalled)
+		if d.Limit != nil && *d.Limit > 0 && d.Needed > 0 {
+			fmt.Fprintf(&b, "  tabs: %d loaded, %d unloaded for memory since the browser started (%d urgently); memory and swap used %d %%\n",
+				d.Tabs.Loaded, d.Tabs.Unloaded, d.Tabs.Urgent, (d.Needed+d.Swap)*100/(*d.Limit+max(d.SwapLimit, 0)))
+		}
 		if d.Events["max"] > 0 || d.OOMKills > 0 {
 			fmt.Fprintf(&b, "  at the cap %d times since the room started, programs ended %d\n", d.Events["max"], d.OOMKills)
 		}

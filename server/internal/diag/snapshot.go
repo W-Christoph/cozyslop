@@ -48,7 +48,7 @@ func WriteSystem(w io.Writer, now time.Time) System {
 		fmt.Fprintf(w, "total %s, available %s (%d %%), used %s\n", MB(sys.HostTotal), MB(sys.HostAvailable),
 			sys.HostAvailable*100/sys.HostTotal, MB(sys.HostTotal-sys.HostAvailable))
 		var parts []string
-		for _, k := range []string{"MemFree", "Cached", "Buffers", "Shmem", "AnonPages", "Slab", "SReclaimable", "KernelStack", "PageTables", "Committed_AS", "SwapTotal", "SwapFree"} {
+		for _, k := range []string{"MemFree", "Cached", "Buffers", "Shmem", "AnonPages", "Slab", "SReclaimable", "KernelStack", "PageTables", "Committed_AS", "SwapTotal", "SwapFree", "Zswap", "Zswapped"} {
 			if _, ok := info[k]; ok {
 				parts = append(parts, k+" "+MB(kb(k)))
 			}
@@ -56,6 +56,11 @@ func WriteSystem(w io.Writer, now time.Time) System {
 		fmt.Fprintln(w, strings.Join(parts, ", "))
 	} else {
 		fmt.Fprintln(w, "(unreadable)")
+	}
+	if on, err := os.ReadFile("/sys/module/zswap/parameters/enabled"); err == nil {
+		comp, _ := os.ReadFile("/sys/module/zswap/parameters/compressor")
+		pool, _ := os.ReadFile("/sys/module/zswap/parameters/zpool")
+		fmt.Fprintf(w, "zswap enabled=%s %s\n", strings.TrimSpace(string(on)), strings.Join(strings.Fields(string(comp)+" "+string(pool)), " "))
 	}
 	if b, err := os.ReadFile("/proc/loadavg"); err == nil {
 		if f := strings.Fields(string(b)); len(f) >= 3 {
@@ -226,6 +231,7 @@ func (s *Store) WriteHistory(ctx context.Context, w io.Writer, now time.Time) er
 		f     Filter
 	}{
 		{"Warnings and errors, last day (newest first)", Filter{Kinds: []string{KindEvent}, MinLevel: &warn, Since: now.Add(-24 * time.Hour), Limit: 40}},
+		{"Tabs unloaded and browser restarts, last day (newest first)", Filter{Kinds: []string{KindEvent}, Text: "room memory:", Since: now.Add(-24 * time.Hour), Limit: 60}},
 		{"Stalls, starts and stops, last week (newest first)", Filter{Kinds: []string{KindStall, KindBoot, KindShutdown}, Since: now.Add(-7 * 24 * time.Hour), Limit: 30}},
 	} {
 		entries, err := s.Entries(ctx, l.f)
@@ -257,8 +263,8 @@ func writeSampleTable(w io.Writer, samples []SampleBucket, per time.Duration) {
 		fmt.Fprintln(w, "(no samples)")
 		return
 	}
-	const row = "%-5s %5s %9s %7s  %-11s %6s %7s %5s %6s %6s\n"
-	fmt.Fprintf(w, row, "time", "cpu%", "serverMB", "freeMB", "roomMB/cap", "people", "lockMs", "dbMs", "reqMs", "lagMs")
+	const row = "%-5s %5s %9s %7s  %-11s %6s %6s %6s %7s %5s %6s %6s\n"
+	fmt.Fprintf(w, row, "time", "cpu%", "serverMB", "freeMB", "roomMB/cap", "swapMB", "stall%", "people", "lockMs", "dbMs", "reqMs", "lagMs")
 	var rows []SampleBucket
 	step := per.Milliseconds()
 	for _, b := range samples {
@@ -268,7 +274,7 @@ func writeSampleTable(w io.Writer, samples []SampleBucket, per time.Duration) {
 		}
 		r := &rows[len(rows)-1]
 		for _, f := range []struct{ to, from **float64 }{{&r.CPU, &b.CPU}, {&r.MemoryMB, &b.MemoryMB}, {&r.People, &b.People},
-			{&r.RoomMemoryMB, &b.RoomMemoryMB}, {&r.RoomLimitMB, &b.RoomLimitMB}, {&r.LockMs, &b.LockMs}, {&r.DBMs, &b.DBMs},
+			{&r.RoomMemoryMB, &b.RoomMemoryMB}, {&r.RoomLimitMB, &b.RoomLimitMB}, {&r.RoomSwapMB, &b.RoomSwapMB}, {&r.RoomStalledPct, &b.RoomStalledPct}, {&r.LockMs, &b.LockMs}, {&r.DBMs, &b.DBMs},
 			{&r.RequestMs, &b.RequestMs}, {&r.LagMs, &b.LagMs}} {
 			if *f.from != nil && (*f.to == nil || **f.from > **f.to) {
 				*f.to = *f.from
@@ -286,6 +292,6 @@ func writeSampleTable(w io.Writer, samples []SampleBucket, per time.Duration) {
 	}
 	for _, r := range rows {
 		fmt.Fprintf(w, row, time.UnixMilli(r.Time).UTC().Format("15:04"), num(r.CPU), num(r.MemoryMB), num(r.HostFreeMB),
-			num(r.RoomMemoryMB)+"/"+num(r.RoomLimitMB), num(r.People), num(r.LockMs), num(r.DBMs), num(r.RequestMs), num(r.LagMs))
+			num(r.RoomMemoryMB)+"/"+num(r.RoomLimitMB), num(r.RoomSwapMB), num(r.RoomStalledPct), num(r.People), num(r.LockMs), num(r.DBMs), num(r.RequestMs), num(r.LagMs))
 	}
 }

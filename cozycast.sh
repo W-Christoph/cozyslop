@@ -89,6 +89,52 @@ room_memory() {
   echo "Each room on this server may use up to $share MB of memory (ROOM_MEMORY in .env sets it)."
 }
 
+megabytes() { # megabytes <name> <size as Docker takes it, like 768m; empty = 0>
+  [[ $2 =~ ^([0-9]+)([bkmgBKMG]?)[bB]?$ ]] || { [ -z "$2" ] && echo 0 && return; die "$1 is a size, like 768m."; }
+  case "${BASH_REMATCH[2]}" in
+    g | G) echo $(( BASH_REMATCH[1] << 10 )) ;;
+    m | M) echo "${BASH_REMATCH[1]}" ;;
+    k | K) echo $(( BASH_REMATCH[1] >> 10 )) ;;
+    *) echo $(( BASH_REMATCH[1] >> 20 )) ;;
+  esac
+}
+
+# Turns zswap on, now and at every boot, unless it is on already. It is a
+# setting of the machine, so this needs root. Fails if it stays off.
+zswap_on() {
+  local param=/sys/module/zswap/parameters conf=/etc/tmpfiles.d/cozycast-zswap.conf asroot=()
+  [ -r $param/enabled ] || return 1
+  [ "$(cat $param/enabled)" != Y ] || return 0
+  if [ "$(id -u)" != 0 ]; then
+    command -v sudo >/dev/null || return 1
+    asroot=(sudo)
+    echo "Turning zswap on for ROOM_SWAP, which needs root ($conf):"
+  fi
+  # Not zbud, the default: it fits two pages into one at most.
+  printf 'w %s - - - - %s\n' $param/compressor lz4 $param/zpool zsmalloc $param/enabled Y |
+    "${asroot[@]}" tee $conf >/dev/null || return 1
+  "${asroot[@]}" systemd-tmpfiles --create $conf || true
+  [ "$(cat $param/enabled)" = Y ] || return 1
+  echo "zswap is on ($(cat $param/compressor), $(cat $param/zpool 2>/dev/null || echo zsmalloc)), and stays so after a reboot ($conf)."
+}
+
+# Docker takes memory and swap as one sum, which compose cannot work out.
+# Without zswap the room gets no swap: it would swap to the disk.
+room_swap() {
+  local memory swap
+  swap=$(megabytes ROOM_SWAP "${ROOM_SWAP:-$(setting ROOM_SWAP)}")
+  memory=$(megabytes ROOM_MEMORY "${ROOM_MEMORY:-$(setting ROOM_MEMORY)}")
+  [ "$swap" -gt 0 ] && [ "$memory" -gt 0 ] || return 0
+  if [ "$(wc -l < /proc/swaps)" -lt 2 ]; then
+    echo "No swap for the rooms: this machine has no swap file (README.md, Install, shows how to make one)."
+  elif ! zswap_on; then
+    echo "No swap for the rooms: zswap could not be turned on (docs/architecture.md, Swap for the room)."
+  else
+    export ROOM_MEMORY_AND_SWAP=$(( memory + swap ))m
+    echo "Each room on this server may use up to $swap MB of swap on top (ROOM_SWAP)."
+  fi
+}
+
 ask() { # ask <question> <default>
   local answer
   read -r -p "$1 [$2]: " answer || true
@@ -207,6 +253,7 @@ start() {
     return
   fi
   room_memory
+  room_swap
   docker compose up -d --build
   if on_demand; then
     # Built and created, not started: that is the admin's button. A room

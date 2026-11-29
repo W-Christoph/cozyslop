@@ -328,6 +328,8 @@ export interface DiagSample {
   people: number | null
   roomMemoryMb: number | null // the room that used the most
   roomLimitMb: number | null // its cap
+  roomSwapMb: number | null // its swap in use
+  roomStalledPct: number | null // percent of time its programs stood still for lack of memory
   lagMs: number | null
   lockMs: number | null
   dbMs: number | null

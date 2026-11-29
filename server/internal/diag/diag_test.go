@@ -362,7 +362,8 @@ func TestWriteHistory(t *testing.T) {
 		{Time: now.Add(-time.Hour), Kind: KindEvent, Level: slog.LevelWarn, Room: "default", Msg: "out of memory: programs ended", Attrs: map[string]any{"ended": 1}},
 		sample(12*time.Minute, map[string]any{"memory_mb": 30}),
 		sample(3*time.Minute, map[string]any{"memory_mb": 60, "host_free_mb": 700, "people": 3}),
-		sample(2*time.Minute, map[string]any{"memory_mb": 40, "host_free_mb": 900, "room_memory_mb": 2100, "room_limit_mb": 3200}),
+		sample(2*time.Minute, map[string]any{"memory_mb": 40, "host_free_mb": 900, "room_memory_mb": 2100, "room_limit_mb": 3200, "room_swap_mb": 300, "room_stalled_pct": 4}),
+		{Time: now.Add(-30 * time.Minute), Kind: KindEvent, Level: slog.LevelInfo, Room: "default", Msg: "room memory: tabs unloaded", Attrs: map[string]any{"unloaded": 2}},
 	} {
 		s.Add(e)
 	}
@@ -372,12 +373,13 @@ func TestWriteHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"07:58:00: host_free_mb=900 memory_mb=40 room_limit_mb=3200 room_memory_mb=2100",
+		"07:58:00: host_free_mb=900 memory_mb=40 room_limit_mb=3200 room_memory_mb=2100 room_stalled_pct=4 room_swap_mb=300",
+		"01-15 07:30:00 INFO room memory: tabs unloaded room=default {\"unloaded\":2}",
 		// The two samples of 07:55 to 08:00 as one row: the most memory, the least free.
-		"time   cpu%  serverMB  freeMB  roomMB/cap  people  lockMs  dbMs  reqMs  lagMs\n",
-		"07:45     -        30       -  -/-              -",
-		"07:55     -        60     700  2100/3200        3",
-		"07:00     -        60     700  2100/3200        3",
+		"time   cpu%  serverMB  freeMB  roomMB/cap  swapMB stall% people  lockMs  dbMs  reqMs  lagMs\n",
+		"07:45     -        30       -  -/-              -      -      -",
+		"07:55     -        60     700  2100/3200      300      4      3",
+		"07:00     -        60     700  2100/3200      300      4      3",
 		"01-15 07:00:00 WARN out of memory: programs ended room=default {\"ended\":1}",
 	} {
 		if !strings.Contains(b.String(), want) {

@@ -1,12 +1,15 @@
 package hub
 
 import (
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	"cozycast/internal/diag"
 	"cozycast/internal/store"
 )
 
@@ -25,34 +28,71 @@ func TestRoomMemory(t *testing.T) {
 	f := newFixture(t, store.RoomSettings{})
 	f.r.memoryURL = desktop.URL
 	f.h.Locks() // RoomMemory reads the rooms Locks saw
-	if _, _, ok := f.h.RoomMemory(); ok {
+	if _, ok := f.h.RoomMemory(); ok {
 		t.Fatal("memory before any answer")
 	}
 
 	// The first answer is the baseline: programs ended before are not news.
-	kills := f.r.checkMemory(f.ctx, -1)
-	used, limit, ok := f.h.RoomMemory()
-	if !ok || used != 2<<30 || limit != 3200<<20 || kills != 1 {
-		t.Fatalf("used %d, limit %d, ok %v, kills %d", used, limit, ok, kills)
+	last := f.r.checkMemory(f.ctx, nil)
+	m, ok := f.h.RoomMemory()
+	if !ok || m.Used != 2<<30 || m.Limit != 3200<<20 || last.OOMKills != 1 {
+		t.Fatalf("memory %+v, ok %v, last %+v", m, ok, last)
 	}
 
 	set(`{"used": 3355443200, "limit": null, "oomKills": 3}`, http.StatusOK)
-	if kills = f.r.checkMemory(f.ctx, kills); kills != 3 {
-		t.Fatalf("kills %d", kills)
+	if last = f.r.checkMemory(f.ctx, last); last.OOMKills != 3 {
+		t.Fatalf("last %+v", last)
 	}
-	if _, limit, _ := f.h.RoomMemory(); limit != 0 {
-		t.Fatalf("no cap: limit %d", limit)
-	}
-	// A room that restarted counts from 0; no answer keeps the count.
-	if kills = f.r.checkMemory(f.ctx, kills+5); kills != 3 {
-		t.Fatalf("after a restart: kills %d", kills)
+	if m, _ := f.h.RoomMemory(); m.Limit != 0 {
+		t.Fatalf("no cap: limit %d", m.Limit)
 	}
 	set("", http.StatusNotFound)
-	if kills = f.r.checkMemory(f.ctx, kills); kills != 3 {
-		t.Fatalf("no answer: kills %d", kills)
+	if again := f.r.checkMemory(f.ctx, last); again != last {
+		t.Fatalf("no answer: %+v", again)
 	}
-	if _, _, ok := f.h.RoomMemory(); ok {
+	if _, ok := f.h.RoomMemory(); ok {
 		t.Fatal("memory without an answer")
+	}
+}
+
+// What is noted between two answers of a room.
+func TestRoomMemoryNotes(t *testing.T) {
+	report := func(kills, browser, unloaded, urgent int) string {
+		return fmt.Sprintf(`{"used": 1048576, "limit": 2097152, "oomKills": %d, "swap": 3145728, "swapLimit": 4194304, "stalled": 12.7,
+			"browser": %d, "tabs": {"loaded": 5, "unloaded": %d, "urgent": %d}}`, kills, browser, unloaded, urgent)
+	}
+	var answer string
+	desktop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer desktop.Close()
+	f := newFixture(t, store.RoomSettings{})
+	f.r.memoryURL = desktop.URL
+	var out strings.Builder
+	f.r.log = slog.New(diag.NewHandler(slog.NewTextHandler(&out, nil), nil))
+	for _, c := range []struct {
+		name, first, then string
+		want              []string // none: nothing noted
+	}{
+		{"nothing new", report(2, 70, 4, 1), report(2, 70, 4, 1), nil},
+		{"a tab ended", report(2, 70, 4, 1), report(3, 70, 4, 1), []string{"level=WARN", "out of memory", "ended=1", `what="a tab or another program"`, "swap_mb=3", "stalled_pct=12"}},
+		{"the browser ended", report(2, 70, 4, 1), report(3, 99, 4, 1), []string{"ended=1", `what="the browser"`}},
+		{"the room started again", report(9, 70, 4, 1), report(1, 70, 4, 1), []string{"ended=1"}},
+		{"the browser started again", report(2, 70, 4, 1), report(2, 99, 0, 0), []string{"level=INFO", "browser ended or started again"}},
+		{"tabs unloaded", report(2, 70, 4, 1), report(2, 70, 6, 2), []string{"level=INFO", "tabs unloaded", "unloaded=2", "urgent=1", "loaded=5"}},
+		{"an older helper", `{"used": 1, "limit": null, "oomKills": 0}`, `{"used": 1, "limit": null, "oomKills": 1}`, []string{"what=unknown"}},
+	} {
+		answer = c.first
+		last := f.r.checkMemory(f.ctx, nil)
+		out.Reset()
+		answer = c.then
+		f.r.checkMemory(f.ctx, last)
+		if len(c.want) == 0 && out.Len() > 0 {
+			t.Errorf("%s: %s", c.name, out.String())
+		}
+		for _, w := range c.want {
+			if !strings.Contains(out.String(), w) {
+				t.Errorf("%s without %q: %s", c.name, w, out.String())
+			}
+		}
 	}
 }
 

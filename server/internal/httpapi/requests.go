@@ -97,11 +97,12 @@ func (s *Server) Gauges(sample map[string]any) {
 	if people, ok := s.hub.People(); ok {
 		sample["people"] = people
 	}
-	if used, limit, ok := s.hub.RoomMemory(); ok {
-		sample["room_memory_mb"] = used >> 20
-		if limit > 0 {
-			sample["room_limit_mb"] = limit >> 20
+	if m, ok := s.hub.RoomMemory(); ok {
+		sample["room_memory_mb"] = m.Used >> 20
+		if m.Limit > 0 {
+			sample["room_limit_mb"] = m.Limit >> 20
 		}
+		sample["room_swap_mb"], sample["room_stalled_pct"] = m.Swap>>20, m.Stalled
 	}
 }
 

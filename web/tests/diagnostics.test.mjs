@@ -12,7 +12,7 @@ try {
 
 const at = (hhmm) => Date.UTC(2026, 10, 27, ...hhmm.split(':').map(Number))
 const sample = (time, v) => ({ time: at(time), cpuPct: null, memoryMb: null, hostFreeMb: null, hostTotalMb: null, people: null,
-  roomMemoryMb: null, roomLimitMb: null, lagMs: null, lockMs: null, dbMs: null, requestMs: null, ...v })
+  roomMemoryMb: null, roomLimitMb: null, roomSwapMb: null, roomStalledPct: null, lagMs: null, lockMs: null, dbMs: null, requestMs: null, ...v })
 const boot = { id: 3, time: at('09:00'), kind: 'boot', level: 'INFO', msg: 'server started', attrs: { previous: 'no clean shutdown', last_seen: at('08:45') } }
 const summary = {
   enabled: true, retentionDays: 7, sampleDays: 3, sizeBytes: 2_000_000, dropped: 0, tlsHandshakeErrors: 4,
@@ -22,7 +22,7 @@ const summary = {
   lastBoot: boot, boots: [boot],
   anilist: [{ time: at('10:00'), calls: 12, failed: 1, limited: 1, peak: 9, sentBytes: 1200, receivedBytes: 48_000 }],
   samples: [
-    sample('10:00', { cpuPct: 4.4, memoryMb: 51, hostFreeMb: 2900, hostTotalMb: 7900, roomMemoryMb: 2100, roomLimitMb: 3120, people: 2, lockMs: 2500 }),
+    sample('10:00', { cpuPct: 4.4, memoryMb: 51, hostFreeMb: 2900, hostTotalMb: 7900, roomMemoryMb: 2100, roomLimitMb: 3120, roomSwapMb: 300, roomStalledPct: 4, people: 2, lockMs: 2500 }),
     sample('10:10', { memoryMb: 60, hostFreeMb: 412 }),
   ],
 }
@@ -46,9 +46,9 @@ test('the export has what the page shows, as numbers', () => {
     'STUCK 2026-11-27 10:00:00 for 40 s\n',
     '  - Room “default” locked for 7.4 s\n  dump: stall-1.txt.gz',
     // Every bucket, columns as wide as their values; stuck% 2500 of 5000.
-    'time              stuck%  cpu%  serverMB  freeMB  totalMB  roomMB  capMB  people  lockMs  dbMs  reqMs  lagMs\n' +
-    '2026-11-27 10:00      50     4        51    2900     7900    2100   3120       2    2500     -      -      -\n' +
-    '2026-11-27 10:10       -     -        60     412        -       -      -       -       -     -      -      -\n',
+    'time              stuck%  cpu%  serverMB  freeMB  totalMB  roomMB  capMB  swapMB  stall%  people  lockMs  dbMs  reqMs  lagMs\n' +
+    '2026-11-27 10:00      50     4        51    2900     7900    2100   3120     300       4       2    2500     -      -      -\n' +
+    '2026-11-27 10:10       -     -        60     412        -       -      -       -       -       -       -     -      -      -\n',
     '2026-11-27 10:00     12       1        1              9       1200          48000',
     '== Log: Log, Stalls; warn and up; 1 entry, newest first\n2026-11-27 11:00:05 WARN event room=default out of memory: programs ended {"ended":1}',
   ]) assert.ok(text.includes(want), `missing ${JSON.stringify(want)}\n${text}`)

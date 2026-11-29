@@ -21,6 +21,10 @@ var allowed = map[string]bool{
 	// or episode (what a room watched, and when, is what someone does).
 	"target": true, "op": true, "caller": true,
 	"outcome": true, "retry_after": true, "rate_remaining": true,
+	// A room's memory: amounts, how many tabs, and whether the browser or
+	// another program ended; never which pages.
+	"ended": true, "used_mb": true, "limit_mb": true, "swap_mb": true, "swap_limit_mb": true,
+	"stalled_pct": true, "what": true, "unloaded": true, "urgent": true, "loaded": true,
 	// The legacy import's counts.
 	"users": true, "rooms": true, "permissions": true, "invites": true,
 	"logins": true, "avatars": true, "skipped": true,

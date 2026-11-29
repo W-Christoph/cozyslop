@@ -24,6 +24,9 @@
 #    desktop from then has that path in some of its settings (the panel's
 #    folder menu, the places of the desktop icons); they are pointed at the
 #    home folder's place now.
+# 5. A container that was killed, not stopped, leaves the X server's lock
+#    behind. It names a process id that another program may have now, and
+#    the X server would not start: no desktop at all.
 set -eu
 
 stream_pipelines() {
@@ -114,5 +117,9 @@ if [ -d "$home/.config" ]; then
         chown "$USER:$USER" "$file"
     done
 fi
+
+display=${DISPLAY:-:99}
+display=${display#:}
+rm -f "/tmp/.X${display%%.*}-lock"
 
 exec "$@"

@@ -6,7 +6,7 @@ import { batch, computed, signal } from '@preact/signals'
 import { refreshMe } from '../app/state'
 import { parseStream } from '../components/room/admin/streamOptions'
 import { NekoClient, type DesktopFile, type NekoStatus } from '../neko/client'
-import type { ChatMessage, KickReason, Rights, RoomSettings, ServerMessage, User, WatchPlaying, WatchProposal } from './protocol'
+import type { ChatMessage, KickReason, Rights, RoomSettings, ServerMessage, User, WatchMark, WatchMine, WatchPlaying, WatchProposal } from './protocol'
 import { RoomSocket } from './socket'
 
 // Reconnecting the stream backs off from 1.5 s to 30 s; after a few failed
@@ -70,6 +70,7 @@ export class RoomStore {
   readonly remoteHolder = signal<string | null>(null) // identity key
   readonly windowTitle = signal('') // of the window in front on the desktop
   readonly watchPlaying = signal<WatchPlaying | null>(null) // the watchlog's episode playing
+  readonly watchMine = signal<WatchMine | null>(null) // where it stands for me
   readonly watchProposal = signal<WatchProposal | null>(null) // to mark one watched
   readonly restartAvailable = signal(false)
   readonly restarting = signal<string | null>(null) // nickname
@@ -201,6 +202,12 @@ export class RoomStore {
 
   whisper(to: string, body: string) {
     this.socket.send({ type: 'whisper', to, body })
+  }
+
+  // Says ahead whether the episode playing is marked for me; shown at once.
+  markWatch(mark: WatchMark) {
+    if (this.watchMine.value) this.watchMine.value = { ...this.watchMine.value, mark }
+    this.socket.send({ type: 'watch_mark', mark })
   }
 
   // The watchlog's suggestion: say whether I watched it, have the episodes
@@ -457,6 +464,7 @@ export class RoomStore {
           this.remoteHolder.value = msg.remote
           this.windowTitle.value = msg.windowTitle ?? ''
           this.watchPlaying.value = msg.playing ?? null
+          this.watchMine.value = msg.watchMine ?? null
           this.watchProposal.value = msg.watch ?? null
           this.restartAvailable.value = msg.restart
           this.desktopOffline.value = msg.desktop === 'offline'
@@ -549,6 +557,10 @@ export class RoomStore {
         break
       case 'playing':
         this.watchPlaying.value = msg.playing
+        if (!msg.playing) this.watchMine.value = null
+        break
+      case 'watch_mine':
+        this.watchMine.value = msg.mine
         break
       case 'watch':
         this.watchProposal.value = msg.proposal

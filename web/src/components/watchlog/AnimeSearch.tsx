@@ -4,6 +4,30 @@ import { Icon } from '../ui/Icon'
 import { LoadingIndicator } from '../ui/Spinner'
 import styles from './AnimeSearch.module.css'
 
+// What AniList finds for a text, asked once typing pauses; a newer text makes
+// older answers stale.
+export function useAniList(text: string) {
+  const [results, setResults] = useState<WatchAnime[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    setResults([])
+    setError('')
+    setBusy(false)
+    if (text.length < 2) return
+    let current = true
+    setBusy(true)
+    const timer = window.setTimeout(() => {
+      watchlog.search(text)
+        .then((found) => { if (current) setResults(found) })
+        .catch((e) => { if (current) setError(e instanceof Error ? e.message : 'Something went wrong.') })
+        .finally(() => { if (current) setBusy(false) })
+    }, 300)
+    return () => { current = false; window.clearTimeout(timer) }
+  }, [text])
+  return { results, busy, error }
+}
+
 // A search box for AniList shows, with its results under it. Arrow keys move
 // through them, Enter picks one and Escape closes them.
 export function AnimeSearch({ onPick, placeholder = 'Search AniList…', autoFocus = false }: {

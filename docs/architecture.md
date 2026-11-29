@@ -188,9 +188,12 @@ along.
 - `watched_episodes`: (user_id, anime_id, episode) primary key, source
   (`manual` | `auto`), watched_at: one row for each episode someone has
   watched. Deleted with the show.
-- `watch_follow`: (user_id, anime_id) primary key, mode (`casual` |
-  `dropped`): someone the others do not wait for, because they watch the
-  show along when they are there, or have stopped. Deleted with the show.
+- `watch_list`: (user_id, anime_id) primary key, mode (`planned` | `new` |
+  `following` | `casual` | `hold` | `dropped`), changed_at, with_locked: a
+  show on someone's list. Deleted with the show.
+- `watch_with`: (user_id, anime_id, other_id) primary key, mode (`auto` |
+  `yes` | `no`), hits, missed: who someone watches a show with, below.
+  Deleted with the show.
 
 ### Diagnostics
 
@@ -480,42 +483,46 @@ which show each account has watched. Shows come from AniList
 the server must be able to reach; the web UI never talks to AniList itself,
 but shows its cover images.
 
-The Watchlog page has two tabs. "Watch next" answers what the people
-selected can watch now; "Progress" is a table of how many episodes each
-person has watched of each show, and which they skipped. A click on a number
-opens the episodes, to tick and untick: one's own, admins anyone's. A click
-on a show opens it (`ShowDialog`): everyone's progress with the next episode
-to tick and how they follow it, bringing it up to date from AniList and removing
-it. Admins remove any show; anyone removes one nobody has watched (added by
-mistake). "Add show" searches AniList.
+Everyone has a list of their own (`watch_list`): nobody else's doing puts a
+show on it or takes one off. A show is on it as `planned` (want to watch),
+`following`, `casual` (along when they are there), `hold`, `dropped`, or
+`new`: an episode of it was marked for them in a room, and they have not said
+whether they keep it; a second episode keeps it. Watching a planned or held
+show follows it again. Removing a show from one's list removes what one
+watched of it too; only admins remove a show for everyone.
 
-A show's group is who is in the middle of it: has watched some of it, has
-not finished it, and follows it. Who has dropped it or watches it casually
-(`watch_follow`, set in the show's and the episodes window by the person or
-an admin) is not in it: nobody waits for them, and they do not hold the
-next episode back. Someone casual who is selected still gets the episode
-ticked with the others, and does not turn "together" into "some". What a group can watch
-together is the first episode one of them has not watched. "Watch next"
-lists the shows the people selected are in the middle of, each with the
-first episode one of them has not seen, in sections (`together.ts`,
-`watchOptions`): together (everyone selected follows it, perhaps with
-someone behind), some (only some of them follow it), waiting (held up by
-someone who is not selected), not out yet (the next episode has yet to
-air), and not started yet (on the list, none of them has watched any). A show waits for someone of its group who is not selected only
-if they have not seen that episode either. A show is a line:
-its cover; a verdict ("Ready for all 3 of you", "Mika is 1 behind", "Waiting
-for Tobi"); chips for where everyone stands (those selected who are level
-share one, then who is behind, who has finished, and after "Not here" who
-holds the show up and who does not); its next episode, and whose it is; and
-"Open ep N" (below), or "Where to watch?" (the show's window) where nobody
-knows its address yet. Watch next ticks nothing: rooms do that, and the
-show's and the episodes window by hand. A show keeps its section until other
-people are selected, so that a change moves nothing.
+The list (`WatchList`, sorted by `list.ts`) has what can be watched now, what
+waits, what one wants to watch and what is new from a room; casual shows
+with nobody here who watches them, held, finished and dropped ones are put
+away under it. A show left alone for two months that could be watched on is
+on hold without anyone saying so; one that waits to air is not. The episode
+to go on with is the one after the last one watched; episodes left out before
+it are not gone back to.
+
+A show waits only for who one watches it with (`watch_with`), which is one's
+own choice and changes nothing for them, and only while they are not in the
+room, have not seen the next episode, and watch the show themselves: not if
+they paused, dropped, finished or left it alone, or watch casually. Outside a
+room nobody is there. Who is there and behind sets the next episode. It is
+found out by itself when a room marks an episode: starting the show together
+makes company (`auto`), and so do two in a row later on; one is joining in (`joined`, shown, not waited for, and
+forgotten with the next episode without them); three in a row without
+someone, who has not seen them either, end it. An episode seen again does
+not count. Picked or taken out by hand (`yes`, `no`), it stays. Locked
+(`watch_list.with_locked`), it changes by hand only, for whoever locked it:
+with nobody picked they watch it on their own. Migration
+0005 filled both tables from who was waited for before.
+
+"Just watched" is what one watched, by day, with who was along, to take
+back. One search finds shows on the list, wherever they are on it, and shows
+to add: the server's, then AniList's. Admins also have "All shows", a table
+of everyone's progress. A click on a show opens it (`ShowDialog`): everyone's
+progress, how it is on their list (one's own to change, admins anyone's),
+where it is watched, and its episodes.
 
 In a room the same view opens as a window over the stream
-(`WatchlogWindow`, from the toolbar or the "Watching" bar at the top of the
-chat): the people selected start out as the accounts who are there, and
-the show that plays comes first. Rooms also notice episodes (`hub/watch.go`):
+(`WatchlogWindow`, from the toolbar or the sheet of the "Watching" bar at the
+top of the chat): it knows who is there, and the show that plays comes first. Rooms also notice episodes (`hub/watch.go`):
 
 - The play helper starts VLC with its web interface on `127.0.0.1:8084`,
   with a password made up for each VLC, and answers `GET /status` (same
@@ -556,19 +563,25 @@ the show that plays comes first. Rooms also notice episodes (`hub/watch.go`):
   answer three times; in Firefox when the tab closes or plays another
   episode, or is paused in the last tenth of the video (a page keeps a
   video that is over, paused). Everyone who saw at least 20% of it is asked
-  whether they watched it, and sees only their own share: from 60% the
+  whether they watched it, and sees only their own share: from 70% the
   answer is yes unless they say no (skipping the opening and the ending
   must not cost the tick), below it no unless they say yes. Admins are
   asked like everyone else and see nobody else's. Those asked may change
   the episode or pick another show. An answer (`watch_answer`) closes it
   for them alone, and saves it once all have answered; yes needs a show
   with that episode. Left
-  alone it is saved two minutes after the last correction,
+  alone it is saved a minute after the last correction,
   and adds that one episode for those ticked: nothing else they have
   watched changes. Without a recognised show it
   waits for one to be picked, and with an episode past the show's last one
   (a season matched by mistake) for it to be corrected. Saving also remembers the file name's title
   for that show, so the next episode is matched without asking AniList.
+- While it plays, everyone followed is told how much they saw (`watch_mine`,
+  nobody else's), and may say ahead whether it is marked (`watch_mark`): yes
+  is their answer, whatever they see of it, and no leaves them out; they are
+  not asked, and need not be there when it ends. If the same episode starts
+  again within ten minutes (the player was away for a moment) a no still
+  holds. The bar's sheet has this, and the show on one's list.
 - Someone asked about episode 9 who has not marked 1 to 8 (seen elsewhere,
   before the watchlog) is told so (`earlier`), and may tick "Also mark
   eps 1–8" (`watch_earlier`), and untick it. Ticking marks nothing: they
@@ -578,8 +591,8 @@ the show that plays comes first. Rooms also notice episodes (`hub/watch.go`):
   `{ep}` where the episode's number goes (`episode.Template`: `?ep=5`, or
   `…/show-episode-5`): when a suggestion for it is saved, or someone links
   the page to the show, or at once for a page whose name was linked before.
-  Anyone on the watchlog can also set it in the show's window. "Watch next"
-  then has "Open ep N": in a room, for who may use the remote, the play
+  Anyone on the watchlog can also set it in the show's window. The list
+  then has "Ep N": in a room, for who may use the remote, the play
   helper opens it in a new tab of the desktop's Firefox (`POST /open?url=`;
   `watch_open`, the address made by the server); on the Watchlog page in a
   tab of one's own browser. Firefox runs without `--no-remote` for this: a
@@ -589,8 +602,8 @@ the show that plays comes first. Rooms also notice episodes (`hub/watch.go`):
   (`next_episode`, `next_airing_at`). The server asks AniList again about
   the shows that still air (length unknown, or an episode announced) every
   six hours, and a quarter of an hour after one of their episodes airs. A
-  show whose next episode for the people selected is not out yet is under
-  "Not out yet" in "Watch next", with when it airs, soonest first.
+  show whose next episode is not out yet is under "Waiting", with when it
+  airs, soonest first.
 - A new suggestion saves the previous one first. Turning the setting off
   drops the open suggestion unsaved.
 - An account can leave the watchlog (Settings, Room, "Take part in the

@@ -1,66 +1,53 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { watchlog, type Me, type WatchAnime, type WatchMode, type WatchPerson, type WatchRange, type Watchlog } from '../../api'
+import { watchlog, type Me, type WatchAnime, type WatchEntry, type WatchMode, type WatchPerson, type WatchRange, type Watchlog } from '../../api'
 import { Button } from '../Button'
 import { Modal } from '../Modal'
 import { Avatar } from '../ui/Avatar'
-import { Icon } from '../ui/Icon'
+import { Icon, type IconName } from '../ui/Icon'
+import { Input } from '../ui/Field'
 import { EmptyState } from '../ui/EmptyState'
 import { Notice } from '../ui/Notice'
 import { Spinner } from '../ui/Spinner'
-import { AnimeSearch } from './AnimeSearch'
 import { EpisodesDialog } from './EpisodesDialog'
 import { withRange } from './episodes'
+import { WatchList } from './WatchList'
+import type { ListActions } from './WatchListLine'
 import { ShowDialog } from './ShowDialog'
-import { WatchNext } from './WatchNext'
+import { WatchHistory } from './WatchHistory'
+import { WatchResults } from './WatchResults'
 import { WatchTable } from './WatchTable'
 import styles from './WatchlogView.module.css'
 
-const PEOPLE_KEY = 'cozycast-watchlog-people'
 const TAB_KEY = 'cozycast-watchlog-tab'
 
-// The watchlog's two views: what to watch now, and who has watched what.
-type Tab = 'next' | 'progress'
-const tabs: { id: Tab; icon: 'play' | 'users'; label: string; about: string }[] = [
-  { id: 'next', icon: 'play', label: 'Watch next', about: 'What can we watch now?' },
-  { id: 'progress', icon: 'users', label: 'Progress', about: 'Who has watched what' },
+// The watchlog's views: my list, what I watched, and for admins every show
+// with everyone's progress.
+type Tab = 'list' | 'history' | 'all'
+const tabs: { id: Tab; icon: IconName; label: string }[] = [
+  { id: 'list', icon: 'play', label: 'My list' },
+  { id: 'history', icon: 'clock', label: 'Just watched' },
+  { id: 'all', icon: 'shield', label: 'All shows' },
 ]
 
 function loadTab(): Tab {
   try {
-    return localStorage.getItem(TAB_KEY) === 'progress' ? 'progress' : 'next'
+    const stored = localStorage.getItem(TAB_KEY)
+    return tabs.find((t) => t.id === stored)?.id ?? 'list'
   } catch {
-    return 'next'
-  }
-}
-
-// Who the table compares, remembered in this browser; null: everyone.
-function loadPeople(): string[] | null {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(PEOPLE_KEY) ?? 'null')
-    return Array.isArray(stored) && stored.every((s) => typeof s === 'string') ? stored : null
-  } catch {
-    return null
-  }
-}
-
-function savePeople(people: string[] | null) {
-  try {
-    if (people) localStorage.setItem(PEOPLE_KEY, JSON.stringify(people))
-    else localStorage.removeItem(PEOPLE_KEY)
-  } catch {
-    // Not remembered, then.
+    return 'list'
   }
 }
 
 const none: readonly WatchRange[] = []
 const key = (animeId: number, username: string) => `${animeId}:${username}`
 
-// The watchlog itself, as two tabs: what the people selected can watch now
-// (WatchNext), and who has watched how far (WatchTable). A show opens with
-// everything to do about it (ShowDialog). In a room (present is given) it
-// starts out on what to watch, with the people who are there and the show
-// that plays first; and asks again when version changes. A show's next
-// episode opens in the room's Firefox (onPlay), or outside a room in a tab.
+// The watchlog itself: my list (WatchList), what I watched (WatchHistory) and
+// every show (WatchTable), under one search for finding a show and adding
+// one (WatchResults). A show opens with everything to do about it
+// (ShowDialog). In a room (present is given) the list knows who is there,
+// and the show that plays comes first; it asks again when version changes. A
+// show's next episode opens in the room's Firefox (onPlay), or outside a
+// room in a tab.
 export function WatchlogView({ user, present, playing, version, onPlay }: {
   user: Me
   present?: WatchPerson[] // the accounts in the room
@@ -70,19 +57,17 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
 }) {
   const [data, setData] = useState<Watchlog | null>(null)
   const [error, setError] = useState('')
-  // The room's choice is for this visit; the page's is remembered.
-  const [chosen, setChosen] = useState(() => present ? [user.username, ...present.map((p) => p.username)] : loadPeople())
-  const keep = (people: string[] | null) => { if (!present) savePeople(people) }
-  const [tab, setTab] = useState<Tab>(() => (present ? 'next' : loadTab()))
-  const [adding, setAdding] = useState(false)
+  const [chosen, setChosen] = useState<Tab>(() => (present ? 'list' : loadTab()))
+  const tab = chosen === 'all' && !user.admin ? 'list' : chosen
+  const [search, setSearch] = useState('')
+  const text = search.trim()
   const [show, setShow] = useState<number | null>(null) // the show that is open
-  // Bumped to sort Watch next's shows into their sections again (WatchNext).
-  const [layout, setLayout] = useState(0)
-  const relayout = () => setLayout((n) => n + 1)
   const [refreshing, setRefreshing] = useState(false)
-  const [removing, setRemoving] = useState<WatchAnime | null>(null)
+  const [removing, setRemoving] = useState<{ anime: WatchAnime; everyone: boolean } | null>(null)
   // Whose episodes of which show are open.
   const [detail, setDetail] = useState<{ animeId: number; username: string } | null>(null)
+  // Bumped when what I watched has changed here (WatchHistory).
+  const [changes, setChanges] = useState(0)
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.')
   useEffect(() => {
     let current = true
@@ -90,30 +75,30 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     return () => { current = false }
   }, [user.username, version])
 
-  // Everyone with progress or in the room, and me; me first.
+  // Everyone with a list or in the room, and me; me first.
   const people = useMemo(() => {
     const self: WatchPerson = { username: user.username, nickname: user.nickname, nameColor: user.nameColor, avatarUrl: user.avatarUrl }
     const others = new Map([...(data?.people ?? []), ...(present ?? [])].map((p) => [p.username, p]))
     others.delete(self.username)
     return [self, ...others.values()]
   }, [data, user, present])
-  const selected = people.filter((p) => !chosen || chosen.includes(p.username))
+  const here = useMemo(() => new Set((present ?? []).map((p) => p.username).filter((u) => u !== user.username)), [present, user.username])
   const progress = useMemo(() => new Map(data?.progress.map((p) => [key(p.animeId, p.username), p.watched])), [data])
   const watchedOf = (animeId: number, username: string) => progress.get(key(animeId, username)) ?? none
+  const times = useMemo(() => new Map(data?.progress.map((p) => [key(p.animeId, p.username), p.watched.length > 0 ? p.watchedAt : 0])), [data])
+  const watchedAt = (animeId: number, username: string) => times.get(key(animeId, username)) ?? 0
   const follows = useMemo(() => new Map(data?.follows.map((f) => [key(f.animeId, f.username), f.mode])), [data])
-  const modeOf = (animeId: number, username: string): WatchMode => follows.get(key(animeId, username)) ?? 'following'
+  const modeOf = (animeId: number, username: string): WatchMode | null => follows.get(key(animeId, username)) ?? null
   const mayChange = (username: string) => user.admin || username === user.username
-
-  function choose(username: string) {
-    const current = selected.map((p) => p.username)
-    const next = current.includes(username) ? current.filter((u) => u !== username) : [...current, username]
-    const all = next.length === people.length ? null : next
-    setChosen(all)
-    keep(all)
+  // Something did not go through: what the server has is shown again.
+  const undone = (e: unknown) => {
+    fail(e)
+    watchlog.get().then(setData).catch(() => {})
   }
 
   function open(next: Tab) {
-    setTab(next)
+    setChosen(next)
+    setSearch('')
     if (present) return
     try {
       localStorage.setItem(TAB_KEY, next)
@@ -122,17 +107,20 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     }
   }
 
-  // Adds a show, or brings one up to date from AniList; and opens it.
-  async function add(id: number) {
+  // Adds a show to the server, or brings one up to date from AniList.
+  async function fetchShow(id: number) {
+    const added = await watchlog.add(id)
+    setData((d) => d && {
+      ...d,
+      anime: [...d.anime.filter((a) => a.id !== added.id), added].sort((a, b) => a.title.localeCompare(b.title)),
+    })
+  }
+
+  async function refresh(id: number) {
     setError('')
     setRefreshing(true)
     try {
-      const added = await watchlog.add(id)
-      setData((d) => d && {
-        ...d,
-        anime: [...d.anime.filter((a) => a.id !== added.id), added].sort((a, b) => a.title.localeCompare(b.title)),
-      })
-      setShow(added.id)
+      await fetchShow(id)
     } catch (e) {
       fail(e)
     } finally {
@@ -140,34 +128,84 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     }
   }
 
-  // Shown at once; asked again if the server says no.
+  // Puts a show the search found on my list.
+  async function add(anime: WatchAnime, mode: 'planned' | 'following') {
+    setError('')
+    setRefreshing(true)
+    try {
+      if (!data?.anime.some((a) => a.id === anime.id)) await fetchShow(anime.id)
+      await setFollow(anime.id, user.username, mode)
+      setSearch('')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  // Shown at once; asked again if the server says no. A show one has
+  // watched some of is on one's list.
   async function setWatched(animeId: number, username: string, from: number, to: number, watched: boolean) {
-    setData((d) => d && {
-      ...d,
-      progress: [...d.progress.filter((p) => p.animeId !== animeId || p.username !== username),
-        { animeId, username, watchedAt: Date.now() / 1000, watched: withRange(d.progress.find((p) => p.animeId === animeId && p.username === username)?.watched ?? [], from, to, watched) }],
+    const now = Date.now() / 1000
+    setData((d) => {
+      const before = d?.progress.find((p) => p.animeId === animeId && p.username === username)
+      const listed = d?.follows.find((f) => f.animeId === animeId && f.username === username)
+      const follow = watched && (!listed || listed.mode === 'planned' || listed.mode === 'new' || listed.mode === 'hold')
+      return d && {
+        ...d,
+        progress: [...d.progress.filter((p) => p !== before),
+          { animeId, username, watchedAt: watched ? now : before?.watchedAt ?? 0, watched: withRange(before?.watched ?? [], from, to, watched) }],
+        follows: follow ? [...d.follows.filter((f) => f !== listed), { animeId, username, mode: 'following', changedAt: now, locked: !!listed?.locked }] : d.follows,
+      }
     })
     setError('')
     try {
       await watchlog.setWatched(animeId, username, from, to, watched)
+      if (username === user.username) setChanges((n) => n + 1)
+      return true
     } catch (e) {
-      fail(e)
-      watchlog.get().then(setData).catch(() => {})
+      undone(e)
+      return false
     }
   }
 
   async function setFollow(animeId: number, username: string, mode: WatchMode) {
-    relayout()
     setData((d) => d && {
       ...d,
-      follows: [...d.follows.filter((f) => f.animeId !== animeId || f.username !== username), ...(mode !== 'following' ? [{ animeId, username, mode }] : [])],
+      follows: [...d.follows.filter((f) => f.animeId !== animeId || f.username !== username),
+        { animeId, username, mode, changedAt: Date.now() / 1000, locked: d.follows.some((f) => f.animeId === animeId && f.username === username && f.locked) }],
     })
     setError('')
     try {
       await watchlog.setFollow(animeId, username, mode)
     } catch (e) {
-      fail(e)
-      watchlog.get().then(setData).catch(() => {})
+      undone(e)
+    }
+  }
+
+  async function setWith(animeId: number, username: string, on: boolean) {
+    setData((d) => d && {
+      ...d, with: [...d.with.filter((w) => w.animeId !== animeId || w.username !== username), { animeId, username, mode: on ? 'yes' : 'no' }],
+    })
+    setError('')
+    try {
+      await watchlog.setWith(animeId, username, on)
+    } catch (e) {
+      undone(e)
+    }
+  }
+
+  // Fixed, who only joined for an episode is forgotten.
+  async function setLocked(animeId: number, locked: boolean) {
+    setData((d) => d && {
+      ...d, follows: d.follows.map((f) => (f.animeId === animeId && f.username === user.username ? { ...f, locked } : f)),
+      with: locked ? d.with.filter((w) => w.animeId !== animeId || w.mode !== 'joined') : d.with,
+    })
+    setError('')
+    try {
+      await watchlog.setWithLocked(animeId, locked)
+    } catch (e) {
+      undone(e)
     }
   }
 
@@ -187,17 +225,19 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     }
   }
 
-  async function remove(anime: WatchAnime) {
+  // Off my list, with what I watched of it; or an admin for everyone.
+  async function remove(anime: WatchAnime, everyone: boolean) {
     setRemoving(null)
     setShow(null)
     setError('')
+    const gone = (o: { animeId: number; username: string }) => o.animeId === anime.id && (everyone || o.username === user.username)
     try {
-      await watchlog.remove(anime.id)
+      await (everyone ? watchlog.remove(anime.id) : watchlog.removeFromList(anime.id))
       setData((d) => d && {
-        ...d, anime: d.anime.filter((a) => a.id !== anime.id), progress: d.progress.filter((p) => p.animeId !== anime.id),
-        follows: d.follows.filter((f) => f.animeId !== anime.id),
-        aliases: d.aliases.filter((l) => l.animeId !== anime.id),
+        ...d, progress: d.progress.filter((p) => !gone(p)), follows: d.follows.filter((f) => !gone(f)), with: d.with.filter((w) => w.animeId !== anime.id),
+        ...(everyone && { anime: d.anime.filter((a) => a.id !== anime.id), aliases: d.aliases.filter((l) => l.animeId !== anime.id) }),
       })
+      setChanges((n) => n + 1)
     } catch (e) {
       fail(e)
     }
@@ -207,87 +247,97 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
   const detailPerson = detail && people.find((p) => p.username === detail.username)
   const shown = show !== null && data?.anime.find((a) => a.id === show)
   const episodesOf = (anime: WatchAnime, person: WatchPerson) => setDetail({ animeId: anime.id, username: person.username })
+  const actions: ListActions = {
+    onShow: (anime) => setShow(anime.id), onEpisodes: (anime) => setDetail({ animeId: anime.id, username: user.username }),
+    onMode: (anime, mode) => { void setFollow(anime.id, user.username, mode) }, onWith: (anime, username, on) => { void setWith(anime.id, username, on) },
+    onLock: (anime, locked) => { void setLocked(anime.id, locked) }, onRemove: (anime) => setRemoving({ anime, everyone: false }), onPlay, links: !present,
+  }
+  const heading = present ? 'h3' : 'h2' // in a window, whose title is h2
+  const mine = data?.follows.some((f) => f.username === user.username)
+  const shownTabs = tabs.filter((t) => t.id !== 'all' || user.admin)
   return <>
     <div class={styles.top}>
-      <div class={styles.tabs} role="tablist" aria-label="Watchlog">
-        {tabs.map((t) => (
-          <button key={t.id} type="button" role="tab" id={`watchlog-tab-${t.id}`} class={styles.tab} aria-selected={tab === t.id} aria-controls="watchlog-panel"
-            tabIndex={tab === t.id ? 0 : -1} onClick={() => open(t.id)} onKeyDown={(e) => {
-              // Arrow keys move between the tabs (the ARIA tabs pattern).
-              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+      <label class={styles.search}>
+        <Icon name="search" size={16} />
+        <Input type="search" value={search} placeholder="Find a show, or add one…" aria-label="Find a show, or add one"
+          onInput={(e) => setSearch(e.currentTarget.value)} onKeyDown={(e) => {
+            // Keys typed here are not the room's shortcuts.
+            e.stopPropagation()
+            if (e.key === 'Escape' && search) {
               e.preventDefault()
-              const to = tabs[(tabs.findIndex((x) => x.id === t.id) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].id
-              open(to)
-              document.getElementById(`watchlog-tab-${to}`)?.focus()
-            }}>
-            <Icon name={t.icon} size={18} />
-            <span class={styles.tabText}><strong>{t.label}</strong><span>{t.about}</span></span>
-          </button>
-        ))}
-      </div>
-      <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>Add show</Button>
+              setSearch('')
+            }
+          }} />
+      </label>
+      {present && (
+        <span class={styles.here}>Here: You{people.filter((p) => here.has(p.username)).map((p) => (
+          <span key={p.username} class={styles.person}><Avatar src={p.avatarUrl} size={20} />{p.nickname}</span>
+        ))}</span>
+      )}
+    </div>
+    <div class={styles.tabs} role="tablist" aria-label="Watchlog">
+      {shownTabs.map((t) => (
+        <button key={t.id} type="button" role="tab" id={`watchlog-tab-${t.id}`} class={styles.tab} aria-selected={tab === t.id} aria-controls="watchlog-panel"
+          tabIndex={tab === t.id ? 0 : -1} onClick={() => open(t.id)} onKeyDown={(e) => {
+            // Arrow keys move between the tabs (the ARIA tabs pattern).
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+            e.preventDefault()
+            const to = shownTabs[(shownTabs.findIndex((x) => x.id === t.id) + (e.key === 'ArrowRight' ? 1 : shownTabs.length - 1)) % shownTabs.length].id
+            open(to)
+            document.getElementById(`watchlog-tab-${to}`)?.focus()
+          }}>
+          <Icon name={t.icon} size={16} />{t.label}
+        </button>
+      ))}
     </div>
     {error && <Notice tone="error" class={styles.notice}>{error}</Notice>}
     {!data && !error && <Spinner label="Loading the watchlog…" />}
-    {data && data.anime.length === 0 && (
-      <EmptyState icon="monitor" title="No shows yet">
-        <p class={styles.confirm}>Add the shows you watch together. The watchlog then keeps track of who has seen which episode.</p>
-        <Button variant="primary" icon="plus" class={styles.first} onClick={() => setAdding(true)}>Add the first show</Button>
-      </EmptyState>
-    )}
-    {data && data.anime.length > 0 && (
+    {data && (
       <div id="watchlog-panel" class={styles.panel} role="tabpanel" aria-labelledby={`watchlog-tab-${tab}`}>
-        <div class={styles.people} role="group" aria-label={tab === 'next' ? 'Who is watching' : 'People to compare'}>
-          <span class={styles.peopleLabel}>{tab === 'next' ? 'Who is watching?' : 'Compare'}</span>
-          {people.map((p) => (
-            <button key={p.username} type="button" class={styles.chip} aria-pressed={selected.includes(p)} onClick={() => choose(p.username)}>
-              <Avatar src={p.avatarUrl} size={20} />
-              <span style={selected.includes(p) ? { color: p.nameColor } : undefined}>{p.username === user.username ? 'You' : p.nickname}</span>
-            </button>
-          ))}
-          <button type="button" class={styles.everyone} disabled={!chosen} onClick={() => { setChosen(null); keep(null) }}>Everyone</button>
-        </div>
-        {tab === 'next' ? (
-          <WatchNext anime={data.anime} here={selected} people={people} progress={data.progress} self={user.username}
-            playing={playing} layout={layout} heading={present ? 'h3' : 'h2'} links={!present} modeOf={modeOf} onShow={(anime) => setShow(anime.id)} onOpen={episodesOf} onPlay={onPlay} />
+        {text ? (
+          <WatchResults text={text} log={data} people={people} self={user.username} here={here} busy={refreshing} heading={heading}
+            onAdd={(anime, mode) => { void add(anime, mode) }} {...actions} />
+        ) : tab === 'list' ? (mine ? (
+          <WatchList log={data} people={people} self={user.username} here={here} playing={playing} heading={heading} {...actions} />
         ) : (
-          <WatchTable anime={data.anime} people={selected} self={user.username} playing={playing}
-            watchedOf={watchedOf} modeOf={modeOf} onOpen={episodesOf} onShow={(anime) => setShow(anime.id)} />
+          <EmptyState icon="monitor" title="Your list is empty">
+            <p class={styles.confirm}>Find a show above to add it. What you watch in a room comes here by itself.</p>
+          </EmptyState>
+        )) : tab === 'history' ? (
+          <WatchHistory anime={data.anime} people={people} version={`${String(version)} ${changes}`} heading={heading} onShow={actions.onShow}
+            onUndo={(e: WatchEntry) => setWatched(e.animeId, user.username, e.from, e.to, false)} />
+        ) : (
+          <WatchTable anime={data.anime} people={people} self={user.username} playing={playing}
+            watchedOf={watchedOf} watchedAt={watchedAt} modeOf={modeOf} onOpen={episodesOf} onShow={actions.onShow} />
         )}
       </div>
     )}
-    {adding && (
-      <Modal title="Add a show" size="md" onClose={() => setAdding(false)}>
-        <p class={styles.confirm}>Search AniList and pick the show. It is added for everyone; afterwards you can tick what you have already seen.</p>
-        <div class={styles.adding}>
-          <AnimeSearch autoFocus placeholder="Type a title, e.g. Frieren…" onPick={(anime) => { setAdding(false); void add(anime.id) }} />
-        </div>
-      </Modal>
-    )}
     {shown && data && (
       <ShowDialog anime={shown} self={user.username} playing={shown.id === playing} busy={refreshing}
-        people={people.filter((p) => p.username === user.username || selected.includes(p) || watchedOf(shown.id, p.username).length > 0)}
+        people={people.filter((p) => p.username === user.username || modeOf(shown.id, p.username) !== null)}
         watchedOf={(u) => watchedOf(shown.id, u)} modeOf={(u) => modeOf(shown.id, u)} mayChange={mayChange}
-        mayRemove={user.admin || !data.progress.some((p) => p.animeId === shown.id && p.watched.length > 0)}
+        mayRemove={user.admin}
         names={data.aliases.filter((l) => l.animeId === shown.id).map((l) => l.alias)} onUnlink={user.admin ? (alias) => { void unlink(alias) } : undefined}
         onEpisodes={(person) => episodesOf(shown, person)} onSet={(u, episode) => { void setWatched(shown.id, u, episode, episode, true) }}
         onFollow={(u, mode) => { void setFollow(shown.id, u, mode) }} onAddress={(url) => setAddress(shown.id, url)}
-        links={!present} onPlay={onPlay ? (episode) => onPlay(shown, episode) : undefined} onRefresh={() => { void add(shown.id) }}
-        onRemove={() => setRemoving(shown)} onClose={() => { setShow(null); relayout() }} />
+        links={!present} onPlay={onPlay ? (episode) => onPlay(shown, episode) : undefined} onRefresh={() => { void refresh(shown.id) }}
+        onRemove={() => setRemoving({ anime: shown, everyone: true })} onClose={() => setShow(null)} />
     )}
     {detailAnime && detailPerson && (
       <EpisodesDialog anime={detailAnime} person={detailPerson} self={detailPerson.username === user.username}
         watched={watchedOf(detailAnime.id, detailPerson.username)} editable={mayChange(detailPerson.username)}
         mode={modeOf(detailAnime.id, detailPerson.username)} onFollow={(mode) => { void setFollow(detailAnime.id, detailPerson.username, mode) }}
         onSet={(from, to, watched) => { void setWatched(detailAnime.id, detailPerson.username, from, to, watched) }}
-        onClose={() => { setDetail(null); relayout() }} />
+        onClose={() => setDetail(null)} />
     )}
     {removing && (
-      <Modal title="Remove show" size="sm" onClose={() => setRemoving(null)} footer={<>
+      <Modal title={removing.everyone ? 'Remove show for everyone' : 'Remove from my list'} size="sm" onClose={() => setRemoving(null)} footer={<>
         <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
-        <Button variant="danger" onClick={() => { void remove(removing) }}>Remove</Button>
+        <Button variant="danger" onClick={() => { void remove(removing.anime, removing.everyone) }}>Remove</Button>
       </>}>
-        <p class={styles.confirm}>Remove <strong>{removing.title}</strong> and everyone’s progress in it from the watchlog? This cannot be undone.</p>
+        <p class={styles.confirm}>{removing.everyone
+          ? <>Remove <strong>{removing.anime.title}</strong> from everyone’s list, with their progress in it? This cannot be undone.</>
+          : <>Remove <strong>{removing.anime.title}</strong> from your list, with the episodes you watched? This cannot be undone. To keep those, drop it instead.</>}</p>
       </Modal>
     )}
   </>

@@ -8,28 +8,28 @@ import { Input } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { Notice } from '../ui/Notice'
 import { Cover } from './AnimeSearch'
-import { airsIn, airsOn, latestPage } from './airing'
+import { aired, airsIn, airsOn, latestPage, standing } from './airing'
 import { EpisodeBar } from './EpisodeBar'
-import { FollowSelect } from './FollowSelect'
-import { countEpisodes, finished, firstMissing } from './episodes'
+import { FollowSelect, modeNames } from './FollowSelect'
+import { countEpisodes, finished, nextEpisode } from './episodes'
 import styles from './ShowDialog.module.css'
 
 // One show with everything to do about it: who has watched how far, with
 // the next episode to tick and how they follow it for each person one may
 // change;
 // when its next episode airs, where it is watched, with its latest episode
-// to open there (as Watch next opens the next); and the show itself, to
-// bring up to date from AniList or take off the list.
+// to open there (as the list opens the next); and the show itself, to
+// bring up to date from AniList or, for admins, remove for everyone.
 export function ShowDialog({ anime, people, self, playing, busy, watchedOf, modeOf, mayChange, mayRemove, names, links, onUnlink, onEpisodes, onSet, onFollow, onAddress, onPlay, onRefresh, onRemove, onClose }: {
   anime: WatchAnime
-  people: WatchPerson[] // me, those selected and everyone who has watched some of it
+  people: WatchPerson[] // me, and everyone who has it on their list
   self: string // my username
   playing: boolean // the room is watching it
   busy: boolean // AniList is being asked
   watchedOf: (username: string) => readonly WatchRange[]
-  modeOf: (username: string) => WatchMode
+  modeOf: (username: string) => WatchMode | null
   mayChange: (username: string) => boolean
-  mayRemove: boolean
+  mayRemove: boolean // for everyone: admins
   names: string[] // what plays under these names is recognised as this show
   links?: boolean // without onPlay, an episode opens in a tab of this browser
   onUnlink?: (name: string) => void // admins: forget one linked by mistake
@@ -90,7 +90,7 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
       <h3 class={styles.label}>Who has watched what</h3>
       <ul class={styles.people}>
         {people.map((p) => {
-          const watched = watchedOf(p.username), count = countEpisodes(watched), next = firstMissing(watched)
+          const watched = watchedOf(p.username), count = countEpisodes(watched), next = nextEpisode(watched)
           const done = finished(watched, anime.episodes), mode = modeOf(p.username), dropped = mode === 'dropped', editable = mayChange(p.username)
           const me = p.username === self
           return (
@@ -99,15 +99,15 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
               <div class={styles.progress}>
                 <span class={styles.name}>
                   <span style={{ color: p.nameColor }}>{me ? 'You' : p.nickname}</span>
-                  {done ? <Badge tone="success" icon="check">Finished</Badge> : !editable && mode !== 'following' ? <Badge title={`The others do not wait for ${p.nickname}`}>{mode === 'casual' ? 'Casual' : count === 0 ? 'Not interested' : 'Dropped'}</Badge> : null}
+                  {done ? <Badge tone="success" icon="check">Finished</Badge> : !editable && mode !== null && mode !== 'following' ? <Badge>{modeNames[mode]}</Badge> : null}
                   {/* At the line's end, so that its changing label moves nothing. */}
-                  {editable && !done && <span class={styles.drop}><FollowSelect mode={mode} who={me ? 'you' : p.nickname} started={count > 0} onChange={(m) => onFollow(p.username, m)} /></span>}
+                  {editable && !done && <span class={styles.drop}><FollowSelect mode={mode} who={me ? 'you' : p.nickname} onChange={(m) => onFollow(p.username, m)} /></span>}
                 </span>
                 <EpisodeBar watched={watched} episodes={anime.episodes} />
-                <span class={styles.count}>{count === 0 ? 'Not started' : `${count === next - 1 ? '' : `Up to ep ${next - 1} · `}${count}${anime.episodes !== null ? ` / ${anime.episodes}` : ''} watched`}</span>
+                <span class={styles.count}>{standing(anime, watched)}{count > 0 && ` · ${count}${anime.episodes !== null ? ` / ${anime.episodes}` : ''} watched`}</span>
               </div>
               <div class={styles.actions}>
-                {editable && !done && <Button size="sm" icon="check" class={styles.watched} title={`Mark episode ${next} as watched for ${me ? 'you' : p.nickname}`} aria-label={`Mark ep ${next}: as watched for ${me ? 'you' : p.nickname}`} onClick={() => tick(p.username, next)}>Mark ep {next}</Button>}
+                {editable && !done && aired(anime, next) && <Button size="sm" icon="check" class={styles.watched} title={`Mark episode ${next} as watched for ${me ? 'you' : p.nickname}`} aria-label={`Mark ep ${next}: as watched for ${me ? 'you' : p.nickname}`} onClick={() => tick(p.username, next)}>Mark ep {next}</Button>}
                 <Button size="sm" variant="ghost" title="Tick and untick single episodes" onClick={() => onEpisodes(p)}>{editable ? 'Episodes…' : 'Episodes'}</Button>
               </div>
             </li>
@@ -143,15 +143,14 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
       {addressError && <Notice tone="error" compact class={styles.addressError}>{addressError}</Notice>}
       <p class={styles.note}>
         The page of any episode, or one with <code>{'{ep}'}</code> where the number goes. It is learned by itself when an episode plays in a room’s Firefox;
-        Watch next then opens the next episode there. Where a site’s addresses don’t say the episode, only the page of the latest one played is known.
+        your list then opens the next episode there. Where a site’s addresses don’t say the episode, only the page of the latest one played is known.
       </p>
       <h3 class={styles.label}>Manage the show</h3>
       <div class={styles.manage}>
         <ButtonLink size="sm" icon="link" href={`https://anilist.co/anime/${anime.id}`} target="_blank" rel="noreferrer noopener">Open on AniList</ButtonLink>
         <Button size="sm" icon="refresh" disabled={busy} title="Fetch the title, cover and number of episodes again" onClick={onRefresh}>{busy ? 'Updating…' : 'Update from AniList'}</Button>
-        {mayRemove && <Button size="sm" variant="danger-outline" icon="trash" class={styles.remove} onClick={onRemove}>Remove from watchlog</Button>}
+        {mayRemove && <Button size="sm" variant="danger-outline" icon="trash" class={styles.remove} onClick={onRemove}>Remove for everyone</Button>}
       </div>
-      {!mayRemove && <p class={styles.note}>Only admins can remove a show someone has watched.</p>}
     </Modal>
   )
 }

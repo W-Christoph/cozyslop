@@ -1,51 +1,58 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useId, useState } from 'preact/hooks'
 import type { WatchProposal, WatchViewer } from '../../room/protocol'
 import { AnimeSearch, Cover } from '../watchlog/AnimeSearch'
 import { Checkbox } from '../ui/Field'
 import { Icon } from '../ui/Icon'
-import { useRoomStore, watchlogWanted } from './RoomContext'
+import { useRoomStore } from './RoomContext'
+import { percent, seenPercent, willMark, WatchSheet } from './WatchSheet'
 import styles from './WatchPanel.module.css'
 
-// The episode VLC or Firefox plays, as a bar at the top of the chat: the
-// show's whole name, on two lines if it needs them. Accounts get to the
-// watchlog from it, and say which show it is where that was not recognised
-// ("Which show?") or is AniList's guess, which may be wrong (a small button): the
-// name it goes by is that show's from then on, and the button is gone.
+// The episode VLC or Firefox plays, as a bar at the top of the chat. For
+// accounts it also says how much of it they saw, with a tick once it will be
+// marked for them, and opens a sheet under it (WatchSheet). Where the show
+// was not recognised it asks for it ("Which show?").
 function WatchPlayingBar() {
   const store = useRoomStore()
   const playing = store.watchPlaying.value
-  const [linking, setLinking] = useState(false)
+  // Nothing is marked while the show is not known.
+  const mine = playing?.animeId ? store.watchMine.value : null
+  const [open, setOpen] = useState(false)
+  const id = useId()
   if (!playing) return null
   const known = playing.animeId !== 0
   const state = !known ? 'Not recognised' : playing.linked ? 'Watching' : 'Best guess'
+  const seen = seenPercent(mine)
+  const marked = !!mine && willMark(mine)
   const line = <>
     <Icon name="play" size={14} />
     <span class={styles.playingText}>
-      <span class={styles.label}>{known ? 'Watching' : 'Watching · unknown show'}</span>
+      <span class={styles.labelLine}>
+        <span class={styles.label}>{known ? 'Watching' : 'Unknown show'}</span>
+        {mine && (
+          <span class={`${styles.seen} ${marked ? styles.marked : ''}`} title={marked ? 'Will be marked as watched' : mine.mark === 'no' ? 'Won’t be marked as watched' : `Marked as watched from ${percent(mine.at)} on`}>
+            {marked ? <Icon name="check" size={14} /> : mine.mark === 'no' && <Icon name="ban" size={13} />}{seen}%
+          </span>
+        )}
+      </span>
       <strong class={styles.show} title={playing.title}>{playing.title}</strong>
     </span>
     <span class={styles.ep}>Ep {playing.episode}</span>
   </>
   if (store.self.value?.anonymous !== false) return <div role="status"><div class={styles.playing}>{line}</div></div>
-  // The buttons are not in the live region: only what plays is announced.
+  // The button is not in the live region: only what plays is announced.
   return (
     <div>
       <div class={styles.bar}>
-        <button type="button" class={`${styles.playing} ${styles.open}`} title="Open the watchlog"
-          aria-label={`${state}: ${playing.title}, episode ${playing.episode}. Opens the watchlog`} onClick={() => { watchlogWanted.value = true }}>{line}</button>
-        {!playing.linked && (
-          <button type="button" class={`${styles.linkShow} ${known ? '' : styles.wanted}`} aria-expanded={linking}
-            aria-label={known ? 'Wrong show? Pick the right one' : 'Which show is this? Pick it'}
-            title={known ? 'Wrong show? Pick the right one' : 'Say which show this is. Its other episodes are then recognised.'}
-            onClick={() => setLinking(!linking)}><Icon name="link" size={14} />{!known && 'Which show?'}</button>
-        )}
+        <button type="button" class={`${styles.playing} ${styles.open}`} aria-expanded={open} aria-controls={id}
+          aria-label={`${state}: ${playing.title}, episode ${playing.episode}${mine ? `, you saw ${seen}%` : ''}`} onClick={() => setOpen(!open)}>
+          {line}
+          {!known && <span class={styles.wanted}>Which show?</span>}
+          <span class={`${styles.chevron} ${open ? styles.up : ''}`}><Icon name="chevronDown" size={16} /></span>
+        </button>
+        {mine && <span class={styles.line}><span class={marked ? styles.full : ''} style={{ width: `${seen}%` }} /></span>}
         <span class={styles.hidden} role="status">{`${state}: ${playing.title}, episode ${playing.episode}`}</span>
       </div>
-      {linking && !playing.linked && (
-        <div class={styles.linking}>
-          <AnimeSearch autoFocus placeholder="Search AniList…" onPick={(anime) => { store.linkWatch(anime.id); setLinking(false) }} />
-        </div>
-      )}
+      {open && <div id={id} class={styles.sheet}><WatchSheet key={`${playing.animeId} ${playing.episode}`} playing={playing} mine={mine} /></div>}
     </div>
   )
 }
@@ -69,7 +76,7 @@ export function WatchPanel({ bar }: { bar: boolean }) {
 }
 
 // "Did you watch it?", for one who saw some of it. Unanswered, it is saved
-// as suggested: marked if they saw most of the episode (60%), not if less.
+// as suggested: marked if they saw most of the episode (70%), not if less.
 // The suggested answer is the highlighted button. Who has not marked the
 // episodes before it (seen elsewhere, before the watchlog) may tick those
 // to be marked too: a choice, taken back by unticking, that is carried out

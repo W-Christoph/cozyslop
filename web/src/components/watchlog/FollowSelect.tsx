@@ -1,29 +1,33 @@
 import type { WatchMode } from '../../api'
 import styles from './FollowSelect.module.css'
 
-// How someone follows a show, to choose: the others wait for who is
-// following; not for who watches casually (along when they are there) or
-// has dropped it. What they watched stays either way.
-export function FollowSelect({ mode, who, started, onChange }: {
-  mode: WatchMode
+export const modeNames: Record<WatchMode, string> = {
+  planned: 'Want to watch', new: 'New', following: 'Watching', casual: 'Casually', hold: 'On hold', dropped: 'Dropped',
+}
+// Those to choose from: new is how a room puts a show on a list.
+export const modes = ['planned', 'following', 'casual', 'hold', 'dropped'] as const
+
+// How a show is on someone's list, to choose. What they watched stays either
+// way.
+export function FollowSelect({ mode, who, onChange }: {
+  mode: WatchMode | null // null: it is not on their list
   who: string // "you", or their nickname
-  started: boolean // they have watched some of it
   onChange: (mode: WatchMode) => void
 }) {
   return (
-    <select class={styles.select} value={mode} aria-label={`How ${who} follow${who === 'you' ? '' : 's'} this show`}
+    <select class={styles.select} value={mode ?? ''} aria-label={`How this show is on ${who === 'you' ? 'your' : `${who}’s`} list`}
       title={followAbout(mode, who)} onChange={(e) => onChange(e.currentTarget.value as WatchMode)}>
-      <option value="following">Following</option>
-      <option value="casual">Watching casually</option>
-      <option value="dropped">{started ? 'Dropped' : 'Not interested'}</option>
+      {mode === null && <option value="" disabled>Not on the list</option>}
+      {mode === 'new' && <option value="new" disabled>{modeNames.new}</option>}
+      {modes.map((m) => <option key={m} value={m}>{modeNames[m]}</option>)}
     </select>
   )
 }
 
 // What a mode means for the others.
-export function followAbout(mode: WatchMode, who: string) {
+export function followAbout(mode: WatchMode | null, who: string) {
   const they = who === 'you' ? 'you' : 'they'
-  return mode === 'following' ? `The others wait for ${who} before they watch on.`
-    : mode === 'casual' ? `The others do not wait for ${who}. What ${they} see when ${they} are there is still counted.`
-    : `The others do not wait for ${who}. What was watched stays.`
+  return mode === 'following' ? `Who watches it with ${who} waits for ${who}.`
+    : mode === 'casual' ? `Nobody waits for ${who}. What ${they} see when ${they} are there is still counted.`
+    : mode === null || mode === 'new' ? '' : `Nobody waits for ${who}. What was watched stays.`
 }

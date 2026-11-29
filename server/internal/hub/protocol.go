@@ -60,6 +60,7 @@ type welcomeMsg struct {
 	// (or the watchlog is off).
 	Playing *WatchPlaying  `json:"playing"`
 	Watch   *WatchProposal `json:"watch"`
+	Mine    *WatchMine     `json:"watchMine"`
 }
 
 // WatchPlaying is the episode VLC plays on the desktop (watch.go).
@@ -97,6 +98,20 @@ type WatchViewer struct {
 	// EarlierToo: they asked for those to be marked too, with their yes
 	// (watch_earlier). Nothing is marked by it alone.
 	EarlierToo bool `json:"earlierToo"`
+}
+
+// WatchMine is where the episode playing stands for one person: what they
+// saw of it, and whether it will be marked for them.
+type WatchMine struct {
+	Seen   float64 `json:"seen"`   // 0 to 1
+	At     float64 `json:"at"`     // from here on it is marked by itself
+	Length int     `json:"length"` // seconds; 0 = not known yet
+	Mark   string  `json:"mark"`   // "auto", or what they said ahead: "yes" or "no"
+}
+
+type watchMineMsg struct {
+	Type string     `json:"type"` // "watch_mine"
+	Mine *WatchMine `json:"mine"`
 }
 
 type playingMsg struct {
@@ -229,6 +244,7 @@ type ClientMsg struct {
 	To        string `json:"to"`        // whisper: identity key
 	Name      string `json:"name"`      // file_delete, file_play: a file in the desktop's Downloads
 	Checked   bool   `json:"checked"`   // watch_answer
+	Mark      string `json:"mark"`      // watch_mark: "auto", "yes" or "no"
 	Earlier   bool   `json:"earlier"`   // watch_earlier: mark the earlier episodes not marked too, with yes
 	Episode   int    `json:"episode"`   // watch_episode, watch_open
 	AnimeID   int64  `json:"animeId"`   // watch_anime, watch_link, watch_open: AniList id

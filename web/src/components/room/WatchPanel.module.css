@@ -1,14 +1,20 @@
 .playing { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 6px var(--space-3); border: 0; border-bottom: 1px solid var(--color-message-hover); background: var(--color-message-hover); color: var(--color-text-muted); font: inherit; font-size: 0.85em; text-align: left; }
-/* The bar of an account: the watchlog's button, and one to link the show. */
-.bar { display: flex; align-items: stretch; background: var(--color-message-hover); border-bottom: 1px solid var(--color-message-hover); }
-.bar .playing { flex: 1; min-width: 0; width: auto; border-bottom: 0; border-radius: 0; background: none; }
-/* An icon at the bar's end, a guess to correct; with a word on it where a
-   show is wanted. */
-.linkShow { flex-shrink: 0; align-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; margin-right: var(--space-2); padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-muted); font: inherit; font-size: 0.8em; white-space: nowrap; cursor: pointer; }
-.linkShow svg { fill: none; }
-.linkShow:hover, .linkShow[aria-expanded='true'] { background: var(--color-accent); color: var(--color-text); opacity: 1; }
-.wanted { padding: 0 8px; background: var(--color-message-bg); color: var(--color-text); font-weight: 600; opacity: 1; }
-.linking { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-accent); background: var(--color-message-hover); }
+/* The bar of an account: a button, with how much they saw along its foot. */
+.bar { position: relative; background: var(--color-message-hover); }
+.bar .playing { padding-bottom: 9px; border-bottom: 0; border-radius: 0; background: none; }
+.labelLine { display: flex; align-items: center; gap: var(--space-2); }
+.seen { flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px; color: var(--color-text-muted); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.playing .seen svg, .playing .chevron svg { fill: none; }
+.marked { color: var(--success-text); }
+.wanted { flex-shrink: 0; padding: 2px 8px; border-radius: var(--radius-sm); background: var(--color-message-bg); color: var(--color-text); font-weight: 600; white-space: nowrap; }
+.chevron { display: inline-flex; flex-shrink: 0; }
+.up { transform: rotate(180deg); }
+.line { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--color-message-bg); pointer-events: none; }
+.line > span { display: block; height: 100%; background: var(--color-text-muted); }
+.line > .full { background: var(--success); }
+/* What it opens, of a piece with it. */
+.sheet { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--color-accent); background: var(--color-message-hover); font-size: 0.87em; }
+.sheet input { min-height: 32px; padding-block: 4px; font-size: 1em; border-radius: var(--radius-sm); }
 .open { cursor: pointer; }
 .open:hover { background: var(--color-accent); }
 .playing svg { flex-shrink: 0; fill: currentColor; }

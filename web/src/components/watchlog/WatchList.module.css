@@ -1,0 +1,17 @@
+.section { margin-bottom: var(--space-5); }
+.heading { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-lg); font-weight: 600; }
+.heading svg { flex-shrink: 0; color: var(--text-muted); }
+.now .heading svg { color: var(--success-text); }
+.count { color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; }
+.nothing { margin: 0 0 var(--space-5); color: var(--text-muted); }
+
+/* A section's shows: one box, a line each. */
+.list { container-type: inline-size; margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-surface); overflow: hidden; }
+
+/* The sections that are put away, opened one by one. */
+.folds { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.fold { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--border-control); border-radius: 999px; background: none; color: var(--text-secondary); font: 600 var(--text-sm) var(--font-ui); cursor: pointer; }
+.fold:hover { background: var(--bg-hover); }
+.fold[aria-expanded='true'] { border-color: var(--accent-text); background: var(--accent-soft); color: var(--text); }
+.fold .count { color: var(--text-secondary); }
+.fold[aria-expanded='true'] svg { transform: rotate(180deg); }

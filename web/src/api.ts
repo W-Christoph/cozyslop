@@ -104,17 +104,35 @@ export interface WatchProgress {
   watchedAt: number // when they watched one last, unix seconds
 }
 
-// Someone who is not following a show any more: the others do not wait.
-// following: the others wait for them (the usual way, and not listed).
-// casual: they watch along when they are there. dropped: they have stopped.
-export type WatchMode = 'following' | 'casual' | 'dropped'
-export interface WatchFollow { username: string; animeId: number; mode: WatchMode }
+// How a show is on someone's list. planned: they want to watch it. new: they
+// saw one episode in a room, and have not said whether they keep it.
+// following: they are watching it, and who watches it with them waits.
+// casual: they watch along when they are there. hold: paused. dropped: they
+// have stopped.
+export type WatchMode = 'planned' | 'new' | 'following' | 'casual' | 'hold' | 'dropped'
+export interface WatchFollow { username: string; animeId: number; mode: WatchMode; changedAt: number; locked: boolean } // unix seconds; locked: who I watch it with is fixed (mine only)
+
+// Who I watch a show with, and so wait for. auto: we started it or watched
+// several episodes together. joined: they were along for the last one, and are not waited for.
+// yes, no: picked by hand.
+export interface WatchWith { username: string; animeId: number; mode: 'auto' | 'joined' | 'yes' | 'no' }
+
+// What I watched of a show at one time.
+export interface WatchEntry {
+  animeId: number
+  from: number
+  to: number
+  count: number // fewer than from to to if some between are not part of it
+  watchedAt: number // unix seconds
+  inRoom: boolean // a room noticed it; else it was ticked by hand
+  with: string[] // who watched it along
+}
 
 // A name that means a show: the title part of a file's or a page's name.
 // What plays under it is recognised as that show.
 export interface WatchAlias { alias: string; animeId: number }
 
-export interface Watchlog { anime: WatchAnime[]; people: WatchPerson[]; progress: WatchProgress[]; follows: WatchFollow[]; aliases: WatchAlias[] }
+export interface Watchlog { anime: WatchAnime[]; people: WatchPerson[]; progress: WatchProgress[]; follows: WatchFollow[]; with: WatchWith[]; aliases: WatchAlias[] }
 
 export const watchlog = {
   get: () => api.get<Watchlog>('/api/watchlog'),
@@ -131,6 +149,14 @@ export const watchlog = {
     api.put<WatchProgress>(`/api/watchlog/progress/${animeId}/${encodeURIComponent(username)}`, { from, to, watched }),
   setFollow: (animeId: number, username: string, mode: WatchMode) =>
     api.put<void>(`/api/watchlog/follow/${animeId}/${encodeURIComponent(username)}`, { mode }),
+  setWith: (animeId: number, username: string, on: boolean) =>
+    api.put<void>(`/api/watchlog/with/${animeId}/${encodeURIComponent(username)}`, { with: on }),
+  // Fixes who I watch a show with: nobody is added or taken out by itself.
+  setWithLocked: (animeId: number, locked: boolean) => api.put<void>(`/api/watchlog/lock/${animeId}`, { locked }),
+  // Takes a show off my list, with what I watched of it.
+  removeFromList: (animeId: number) => api.del<void>(`/api/watchlog/list/${animeId}`),
+  // What I watched, latest first; with before, what came before that.
+  history: (before?: number) => api.get<{ entries: WatchEntry[]; more: boolean }>(`/api/watchlog/history${before ? `?before=${before}` : ''}`),
 }
 
 export interface RoomInfo {

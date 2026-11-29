@@ -67,6 +67,15 @@ export interface WatchPlaying {
   linked: boolean // its name was linked to the show before; otherwise the show is AniList's guess
 }
 
+// Where the episode playing stands for me.
+export type WatchMark = 'auto' | 'yes' | 'no'
+export interface WatchMine {
+  seen: number // share of it I saw, 0 to 1
+  at: number // from here on it is marked by itself
+  length: number // seconds; 0: not known yet
+  mark: WatchMark // what I said ahead
+}
+
 export interface WatchViewer {
   key: string // identity key
   nickname: string
@@ -104,6 +113,7 @@ export type ServerMessage =
       windowTitle: string // of the window in front on the desktop; "" if unknown
       playing?: WatchPlaying | null
       watch?: WatchProposal | null
+      watchMine?: WatchMine | null
     }
   | { type: 'neko'; token: string; path: string }
   | { type: 'neko_unavailable'; message: string }
@@ -120,6 +130,7 @@ export type ServerMessage =
   | { type: 'remote'; holder: string | null }
   | { type: 'window_title'; title: string }
   | { type: 'playing'; playing: WatchPlaying | null }
+  | { type: 'watch_mine'; mine: WatchMine | null }
   | { type: 'watch'; proposal: WatchProposal | null } // null: saved or dismissed
   // A small still of the desktop, answering preview; image "" when there is none.
   | { type: 'preview'; image: string; time?: number }
@@ -142,6 +153,7 @@ export type ClientMessage =
   | { type: 'neko_token' }
   | { type: 'preview' } // a still of the desktop, for the chat view while paused
   | { type: 'file_delete' | 'file_play'; name: string } // a file in the desktop's Downloads
+  | { type: 'watch_mark'; mark: WatchMark } // whether the episode playing is marked for me when it ends
   | { type: 'watch_answer'; id: number; checked: boolean } // whether I watched it
   | { type: 'watch_earlier'; id: number; earlier: boolean } // mark the earlier episodes I have not marked too, with my yes
   | { type: 'watch_episode'; id: number; episode: number }

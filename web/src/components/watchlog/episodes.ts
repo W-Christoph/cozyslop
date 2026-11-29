@@ -7,14 +7,15 @@ export const hasEpisode = (watched: readonly WatchRange[], n: number) => watched
 
 export const countEpisodes = (watched: readonly WatchRange[]) => watched.reduce((sum, [from, to]) => sum + to - from + 1, 0)
 
-// The first episode not watched: where to go on.
-export const firstMissing = (watched: readonly WatchRange[]) => (watched.length === 0 || watched[0][0] > 1 ? 1 : watched[0][1] + 1)
-
-// Every episode of a show of that length is watched: nothing left to watch
-// it with anybody.
-export const finished = (watched: readonly WatchRange[], episodes: number | null) => episodes !== null && firstMissing(watched) > episodes
-
 export const lastEpisode = (watched: readonly WatchRange[]) => (watched.length === 0 ? 0 : watched[watched.length - 1][1])
+
+// Where to go on: after the last episode watched. Those left out before it
+// (seen elsewhere, or skipped) are not gone back to.
+export const nextEpisode = (watched: readonly WatchRange[]) => lastEpisode(watched) + 1
+
+// The last episode of a show of that length is watched: nothing left to
+// watch it with anybody.
+export const finished = (watched: readonly WatchRange[], episodes: number | null) => episodes !== null && nextEpisode(watched) > episodes
 
 // The episodes left out before the last one watched, as ranges.
 export function skipped(watched: readonly WatchRange[]): WatchRange[] {

@@ -9,14 +9,14 @@ import styles from './ProgressCell.module.css'
 export function ProgressCell({ watched, episodes, mode, label, onOpen }: {
   watched: readonly WatchRange[]
   episodes: number | null
-  mode: WatchMode // how they follow the show
+  mode: WatchMode | null // how it is on their list
   label: string // for screen readers: whose progress in what
   onOpen: () => void
 }) {
   const count = countEpisodes(watched)
   const gaps = skipped(watched).map(rangeText).join(', ')
   const done = episodes !== null && count >= episodes
-  const how = mode === 'dropped' ? 'Not following any more' : mode === 'casual' ? 'Watching casually' : ''
+  const how = mode === 'dropped' ? 'Dropped' : mode === 'hold' ? 'On hold' : mode === 'casual' ? 'Watching casually' : ''
   return (
     <button type="button" class={`${styles.cell} ${mode === 'dropped' ? styles.ignored : ''}`} onClick={onOpen}
       title={[how, gaps ? `Skipped ${gaps}` : ''].filter(Boolean).join(' · ') || undefined}

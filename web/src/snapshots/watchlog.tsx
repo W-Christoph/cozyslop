@@ -1,16 +1,22 @@
-import type { WatchAnime, WatchProgress } from '../api'
-import type { WatchPlaying, WatchProposal, WatchViewer } from '../room/protocol'
+import { useEffect, useRef } from 'preact/hooks'
+import { watchlog, type Me, type WatchAnime, type WatchEntry, type WatchMode, type WatchRange, type Watchlog, type WatchWith } from '../api'
+import { me } from '../app/state'
+import type { WatchMine, WatchPlaying, WatchProposal, WatchViewer } from '../room/protocol'
 import { RoomContext } from '../components/room/RoomContext'
 import { WatchPanel } from '../components/room/WatchPanel'
+import { WatchList } from '../components/watchlog/WatchList'
+import type { ListActions } from '../components/watchlog/WatchListLine'
 import { ShowDialog } from '../components/watchlog/ShowDialog'
-import { WatchNext } from '../components/watchlog/WatchNext'
+import { HistoryDays } from '../components/watchlog/WatchHistory'
+import { ResultsView } from '../components/watchlog/WatchResults'
 import { fakeRoom, Variants, type Scene } from './scene'
 import styles from './Snapshots.module.css'
 
-// The watchlog in a room: the bar of what plays, the question whether you
-// watched an episode, and Watch next.
+// The watchlog: the bar of what plays and the sheet it opens, the question
+// whether you watched an episode, and your list.
 
 const now = Date.now()
+const day = 86400
 
 // A made-up cover: a gradient in the hue given.
 const cover = (hue: number) => `data:image/svg+xml,${encodeURIComponent(
@@ -18,15 +24,19 @@ const cover = (hue: number) => `data:image/svg+xml,${encodeURIComponent(
   `<stop offset="0" stop-color="hsl(${hue} 55% 55%)"/><stop offset="1" stop-color="hsl(${hue + 40} 45% 25%)"/></linearGradient></defs>` +
   `<rect width="70" height="100" fill="url(#g)"/></svg>`)}`
 
-// The top of the chat, as one in the room sees it.
-function Chat({ playing = null, proposal = null }: { playing?: WatchPlaying | null; proposal?: WatchProposal | null }) {
-  const room = fakeRoom({ self: { key: 'u:1', anonymous: false }, watchPlaying: playing, watchProposal: proposal })
-  return <div class={styles.chat}><RoomContext.Provider value={room}><WatchPanel bar /></RoomContext.Provider></div>
+// The top of the chat, as one in the room sees it; open has the sheet opened.
+function Chat({ playing = null, proposal = null, mine = null, open }: { playing?: WatchPlaying | null; proposal?: WatchProposal | null; mine?: WatchMine | null; open?: boolean }) {
+  const room = fakeRoom({ self: { key: 'u:1', anonymous: false }, watchPlaying: playing, watchProposal: proposal, watchMine: mine })
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (open) box.current?.querySelector('button')?.click() }, [])
+  return <div ref={box} class={styles.chat}><RoomContext.Provider value={room}><WatchPanel bar /></RoomContext.Provider></div>
 }
+const frieren: WatchPlaying = { animeId: 1, title: 'Sousou no Frieren', episode: 9, linked: true }
+const mine = (seen: number, mark: WatchMine['mark'] = 'auto'): WatchMine => ({ seen, at: 0.7, length: 24 * 60, mark })
 
 const episode: WatchProposal = {
   id: 1, animeId: 154587, title: 'Sousou no Frieren', coverUrl: cover(160), episodes: 28, episode: 9,
-  file: '[SubsPlease] Sousou no Frieren - 09 (1080p).mkv', applyAt: now + 107000, viewers: [],
+  file: '[SubsPlease] Sousou no Frieren - 09 (1080p).mkv', applyAt: now + 47000, viewers: [],
 }
 const asking = (viewer: Partial<WatchViewer>, change: Partial<WatchProposal> = {}): WatchProposal => ({
   ...episode, ...change,
@@ -39,8 +49,56 @@ const show = (id: number, title: string, change: Partial<WatchAnime>): WatchAnim
 const people = [
   { username: 'me', nickname: 'Me', nameColor: '#7cf', avatarUrl: '' },
   { username: 'mika', nickname: 'Mika', nameColor: '#fc7', avatarUrl: '' },
+  { username: 'tobi', nickname: 'Tobi', nameColor: '#f9b', avatarUrl: '' },
 ]
-const watched = (animeId: number, username: string, to: number, from = 1): WatchProgress => ({ animeId, username, watched: [[from, to]], watchedAt: animeId })
+
+// My list, as the server tells it. rows: username -> [mode, episodes watched, days ago]
+type Row = [WatchMode, WatchRange[], number?]
+function entry(log: Watchlog, anime: WatchAnime, rows: Record<string, Row>, company: Record<string, WatchWith['mode']> = {}) {
+  log.anime.push(anime)
+  for (const [username, [mode, seen, ago = 1]] of Object.entries(rows)) {
+    const at = now / 1000 - ago * day
+    log.follows.push({ username, animeId: anime.id, mode, changedAt: at, locked: anime.id === 3 && username === 'me' })
+    if (seen.length) log.progress.push({ username, animeId: anime.id, watched: seen, watchedAt: at })
+  }
+  for (const [username, mode] of Object.entries(company)) log.with.push({ username, animeId: anime.id, mode })
+}
+const log: Watchlog = { anime: [], people, progress: [], follows: [], with: [], aliases: [] }
+const site = (name: string) => ({ watchUrl: `https://site.example/${name}-episode-{ep}` })
+entry(log, show(1, 'Sousou no Frieren', { episodes: 28, ...site('frieren') }), { me: ['following', [[1, 8]]], mika: ['following', [[1, 8]]] }, { mika: 'auto' })
+entry(log, show(2, 'Spy x Family', { episodes: 25, ...site('spy') }), { me: ['following', [[1, 5]], 2], mika: ['following', [[1, 5]], 2], tobi: ['new', [[5, 5]], 2] }, { mika: 'auto', tobi: 'joined' })
+entry(log, show(3, 'One Piece', site('one-piece')), { me: ['following', [[1, 1100]], 4] })
+entry(log, show(4, 'Kusuriya no Hitorigoto', { episodes: 24, pageUrl: 'https://stream.example/watch/GX9Q2', pageEpisode: 3 }), { me: ['following', [[1, 3]], 5], tobi: ['following', [[1, 14]]] })
+entry(log, show(5, 'Dandadan', { episodes: 12, ...site('dandadan') }), { me: ['following', [[1, 7]], 3], tobi: ['following', [[1, 5]], 6] }, { tobi: 'auto' })
+entry(log, show(6, 'Kaiju No. 8', { nextEpisode: 5, nextAiringAt: now / 1000 + 2 * day, ...site('kaiju') }), { me: ['following', [[1, 4]], 6] })
+entry(log, show(7, 'Vinland Saga', { episodes: 24 }), { me: ['planned', [], 9], mika: ['planned', []] })
+entry(log, show(8, 'Pluto', { episodes: 8, ...site('pluto') }), { me: ['planned', [], 8] })
+entry(log, show(9, 'Sakamoto Days', { episodes: 22 }), { me: ['new', [[1, 1]]] })
+entry(log, show(10, 'Dungeon Meshi', { episodes: 24 }), { me: ['following', [[1, 24]], 30] })
+entry(log, show(11, 'Vivy', { episodes: 13 }), { me: ['following', [[9, 13]], 40] })
+entry(log, show(12, 'Bleach', { episodes: 366 }), { me: ['following', [[1, 20]], 90] })
+entry(log, show(13, 'Naruto', { episodes: 220 }), { me: ['dropped', [[1, 3]], 90] })
+entry(log, show(14, 'Dungeon no Naka no Hito', { episodes: 12 }), { tobi: ['following', [[1, 2]]] })
+const actions: ListActions = { onShow: () => {}, onEpisodes: () => {}, onMode: () => {}, onWith: () => {}, onLock: () => {}, onRemove: () => {}, onPlay: () => {} }
+
+// My list, with a show's menu or a section that is put away opened.
+function List({ here, click }: { here: string[]; click?: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (click) box.current?.querySelector<HTMLElement>(click)?.click() }, [])
+  return <div ref={box}><WatchList log={log} people={people} self="me" here={new Set(here)} {...actions} /></div>
+}
+
+const entries: WatchEntry[] = [
+  { animeId: 1, from: 8, to: 8, count: 1, watchedAt: now / 1000 - 3600, inRoom: true, with: ['mika'] },
+  { animeId: 1, from: 7, to: 7, count: 1, watchedAt: now / 1000 - 5200, inRoom: true, with: ['mika'] },
+  { animeId: 9, from: 1, to: 1, count: 1, watchedAt: now / 1000 - day, inRoom: true, with: [] },
+  { animeId: 2, from: 5, to: 5, count: 1, watchedAt: now / 1000 - 2 * day, inRoom: true, with: ['mika', 'tobi'] },
+  { animeId: 3, from: 1, to: 1100, count: 1100, watchedAt: now / 1000 - 40 * day, inRoom: false, with: [] },
+]
+
+// For the sheet, which asks the server itself.
+me.value = { username: 'me', nickname: 'Me' } as Me
+Object.assign(watchlog, { get: async () => log })
 
 export const watchlogScenes: Scene[] = [
   {
@@ -62,34 +120,52 @@ export const watchlogScenes: Scene[] = [
   },
   {
     name: 'watch-bar',
-    about: 'What plays, at the top of the chat.',
-    width: 760,
+    about: 'What plays, at the top of the chat, with how much of it you saw.',
+    width: 1100,
     surface: 'room',
     render: () => (
-      <Variants columns={2} items={[
-        ['AniList’s guess', <Chat playing={{ animeId: 154587, title: 'Sousou no Frieren', episode: 10, linked: false }} />],
-        ['Not recognised', <Chat playing={{ animeId: 0, title: 'Some Show', episode: 3, linked: false }} />],
-        ['Linked', <Chat playing={{ animeId: 154587, title: 'Sousou no Frieren', episode: 10, linked: true }} />],
+      <Variants columns={3} items={[
+        ['12% seen', <Chat playing={frieren} mine={mine(0.12)} />],
+        ['Past 70%: will be marked', <Chat playing={frieren} mine={mine(0.74)} />],
+        ['Said no', <Chat playing={frieren} mine={mine(0.74, 'no')} />],
+        ['Not recognised', <Chat playing={{ animeId: 0, title: 'Some Show', episode: 3, linked: false }} mine={mine(0.3)} />],
+        ['A long title', <Chat playing={{ ...frieren, title: 'Dungeon ni Deai wo Motomeru no wa Machigatteiru Darou ka', episode: 112 }} mine={mine(0.74)} />],
+        ['Nothing known about you yet', <Chat playing={frieren} />],
       ]} />
     ),
   },
   {
-    name: 'watch-next',
-    about: 'Watch next for two people: one show to open where it is watched, one where only the latest episode’s page is known, and shows whose next episode is not out (one with the latest episode to open).',
-    width: 860,
-    surface: 'page',
+    name: 'watch-sheet',
+    about: 'What the bar opens: whether the episode will be marked, to say so ahead, and the show on your list.',
+    width: 1100,
+    surface: 'room',
     render: () => (
-      <WatchNext heading="h3" self="me" here={people} people={people}
-        anime={[
-          show(1, 'Sousou no Frieren', { episodes: 28, watchUrl: 'https://site.example/sousou-no-frieren-episode-{ep}' }),
-          show(2, 'Dandadan Season 2', { nextEpisode: 8, nextAiringAt: now / 1000 + 2 * 86400 + 5 * 3600, pageUrl: 'https://stream.example/watch/G4VUQ1/the-curse', pageEpisode: 7 }),
-          show(5, 'Kusuriya no Hitorigoto', { episodes: 24, pageUrl: 'https://stream.example/watch/GX9Q2/the-banquet', pageEpisode: 3 }),
-          show(3, 'Kaiju No. 8', { nextEpisode: 5, nextAiringAt: now / 1000 + 3 * 3600 + 20 * 60 }),
-          show(4, 'One Piece', { nextEpisode: 1120, nextAiringAt: now / 1000 + 4 * 86400 }),
-        ]}
-        progress={[watched(1, 'me', 8), watched(1, 'mika', 8), watched(2, 'me', 7), watched(2, 'mika', 7),
-          watched(3, 'me', 4), watched(4, 'me', 1100), watched(4, 'mika', 1110), watched(5, 'me', 3), watched(5, 'mika', 3)]}
-        modeOf={() => 'following'} onShow={() => {}} onOpen={() => {}} onPlay={() => {}} />
+      <Variants columns={3} items={[
+        ['12% seen', <Chat playing={frieren} mine={mine(0.12)} open />],
+        ['Past 70%', <Chat playing={frieren} mine={mine(0.74)} open />],
+        ['Said no at 74%', <Chat playing={frieren} mine={mine(0.74, 'no')} open />],
+        ['Said yes at 12%', <Chat playing={frieren} mine={mine(0.12, 'yes')} open />],
+        ['AniList’s guess', <Chat playing={{ ...frieren, linked: false }} mine={mine(0.3)} open />],
+        ['Not recognised', <Chat playing={{ animeId: 0, title: 'Some Show', episode: 3, linked: false }} mine={mine(0.3)} open />],
+      ]} />
+    ),
+  },
+  ...[
+    { name: 'my-list-room', about: 'Your list in a room with Mika. Tobi joined for one episode of Spy x Family.', here: ['mika'], width: 900 },
+    { name: 'my-list-alone', about: 'Your list, with nobody else here.', here: [], width: 900 },
+    { name: 'my-list-menu', about: 'A show’s menu: who you watch it with, and how it is on your list.', here: ['mika'], width: 900, click: 'button[aria-label="More about Sousou no Frieren"]' },
+    { name: 'my-list-finished', about: 'What is put away, opened: the second to last button.', here: [], width: 900, click: 'button[aria-expanded="false"]:nth-last-child(2):not([aria-label])' },
+    { name: 'my-list-phone', about: 'Your list on a phone.', here: ['mika'], width: 390, click: 'button[aria-label="More about One Piece"]' },
+  ].map(({ name, about, here, width, click }): Scene => ({ name, about, width, surface: 'page', render: () => <List here={here} click={click} /> })),
+  {
+    name: 'watch-history', about: 'What you watched, by day.', width: 900, surface: 'page',
+    render: () => <HistoryDays entries={entries} anime={log.anime} people={people} onShow={() => {}} onUndo={() => {}} onMore={() => {}} />,
+  },
+  {
+    name: 'watch-search', about: 'What the search finds: on your list, and to add.', width: 900, surface: 'page',
+    render: () => (
+      <ResultsView text="dungeon" log={log} people={people} self="me" here={new Set()} busy={false} searching={false} error="" onAdd={() => {}} {...actions}
+        found={[{ ...show(20, 'Dungeon ni Deai wo Motomeru no wa Machigatteiru Darou ka', { episodes: 13 }), titleEnglish: 'Is It Wrong to Try to Pick Up Girls in a Dungeon?', year: 2015 }]} />
     ),
   },
   ...[

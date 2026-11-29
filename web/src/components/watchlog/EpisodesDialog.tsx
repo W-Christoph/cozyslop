@@ -5,7 +5,7 @@ import { Modal } from '../Modal'
 import { Avatar } from '../ui/Avatar'
 import { Cover } from './AnimeSearch'
 import { EpisodeBar } from './EpisodeBar'
-import { FollowSelect, followAbout } from './FollowSelect'
+import { FollowSelect, followAbout, modeNames } from './FollowSelect'
 import { countEpisodes, hasEpisode, lastEpisode, rangeText, skipped } from './episodes'
 import styles from './EpisodesDialog.module.css'
 
@@ -20,7 +20,7 @@ export function EpisodesDialog({ anime, person, self, watched, editable, mode, o
   self: boolean // the person is me
   watched: readonly WatchRange[]
   editable: boolean
-  mode: WatchMode // how they follow the show: whether the others wait
+  mode: WatchMode | null // how it is on their list
   onSet: (from: number, to: number, watched: boolean) => void
   onFollow: (mode: WatchMode) => void
   onClose: () => void
@@ -67,13 +67,13 @@ export function EpisodesDialog({ anime, person, self, watched, editable, mode, o
         <span>{editable ? 'Click an episode to tick or untick it.' : `Only ${person.nickname} and admins can change this.`}</span>
         {anime.episodes === null && <Button size="sm" variant="ghost" onClick={() => setShown(total + MORE)}>More episodes</Button>}
       </div>
-      {(editable || mode !== 'following') && (
+      {(editable || mode !== null) && (
         <div class={styles.following}>
           <div class={styles.followingText}>
-            <strong>{mode === 'dropped' ? (count === 0 ? 'Not interested' : 'Dropped') : mode === 'casual' ? 'Watching casually' : 'Following this show'}</strong>
+            <strong>{mode === null ? 'Not on the list' : modeNames[mode]}</strong>
             <span>{followAbout(mode, self ? 'you' : person.nickname)}</span>
           </div>
-          {editable && <FollowSelect mode={mode} who={self ? 'you' : person.nickname} started={count > 0} onChange={onFollow} />}
+          {editable && <FollowSelect mode={mode} who={self ? 'you' : person.nickname} onChange={onFollow} />}
         </div>
       )}
     </Modal>

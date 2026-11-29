@@ -215,6 +215,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/watchlog/aliases/{alias}", s.deleteAlias)
 	mux.HandleFunc("PUT /api/watchlog/progress/{anime}/{username}", s.setProgress)
 	mux.HandleFunc("PUT /api/watchlog/follow/{anime}/{username}", s.setFollow)
+	mux.HandleFunc("PUT /api/watchlog/with/{anime}/{username}", s.setWith)
+	mux.HandleFunc("PUT /api/watchlog/lock/{anime}", s.setWithLocked)
+	mux.HandleFunc("DELETE /api/watchlog/list/{anime}", s.removeFromList)
+	mux.HandleFunc("GET /api/watchlog/history", s.getHistory)
 
 	mux.HandleFunc("GET /api/rooms", s.listRooms)
 	mux.HandleFunc("GET /api/rooms/{room}/ws", s.roomSocket)

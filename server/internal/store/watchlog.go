@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -77,19 +78,61 @@ type Progress struct {
 	WatchedAt int64 `json:"watchedAt"`
 }
 
-// How someone follows a show. Following is the usual way and is not stored.
+// How a show is on someone's list.
 const (
-	FollowFollowing = "following" // the others wait for them
+	FollowPlanned   = "planned"   // they want to watch it
+	FollowNew       = "new"       // they saw one episode in a room, and have not said whether they keep it
+	FollowFollowing = "following" // they are watching it
 	FollowCasual    = "casual"    // they watch along when they are there; nobody waits
+	FollowHold      = "hold"      // they have paused it
 	FollowDropped   = "dropped"   // they have stopped
 )
 
-// Follow is how an account follows a show, where it is not the usual way.
+// Follow is a show on an account's list.
 type Follow struct {
-	UserID   int64  `json:"-"`
-	Username string `json:"username"` // as in Progress
+	UserID    int64  `json:"-"`
+	Username  string `json:"username"` // as in Progress
+	AnimeID   int64  `json:"animeId"`
+	Mode      string `json:"mode"`      // one of the above
+	ChangedAt int64  `json:"changedAt"` // when the mode was set (unix seconds)
+	Locked    bool   `json:"locked"`    // who they watch it with is fixed (SetWithLocked)
+}
+
+// How someone came to watch a show with another.
+const (
+	WithJoined = "joined" // they were along for the last episode, not (yet) for more: not waited for
+	WithAuto   = "auto"   // they started it or watched several together in a room
+	WithYes    = "yes"    // picked by hand
+	WithNo     = "no"     // taken out by hand: not added by itself again
+)
+
+// withHits is how many episodes in a row two watch together before they
+// watch the show with each other, unless they started it together: one who
+// joins for an episode later holds nobody up. withMisses is how many in a row someone watches without the other, who
+// has not seen them either, before they no longer do.
+const (
+	withHits   = 2
+	withMisses = 3
+)
+
+// With is another account someone watches a show with.
+type With struct {
+	OtherID  int64  `json:"-"`
+	Username string `json:"username"` // the other's
 	AnimeID  int64  `json:"animeId"`
-	Mode     string `json:"mode"` // casual | dropped
+	Mode     string `json:"mode"`
+}
+
+// Entry is what an account watched of a show at one time.
+type Entry struct {
+	AnimeID   int64    `json:"animeId"`
+	From      int      `json:"from"`
+	To        int      `json:"to"`
+	Count     int      `json:"count"`     // fewer than From to To if some between are not part of it
+	WatchedAt int64    `json:"watchedAt"` // unix seconds
+	InRoom    bool     `json:"inRoom"`    // a room noticed it; else it was ticked by hand
+	WithIDs   []int64  `json:"-"`
+	With      []string `json:"with"` // who watched it along
 }
 
 const animeColumns = "id, title, title_english, episodes, cover_url, added_at, watch_url, page_url, page_episode, next_episode, next_airing_at"
@@ -181,13 +224,6 @@ func (s *Watchlog) ListAnime(ctx context.Context) ([]*Anime, error) {
 // DeleteAnime removes a show with everyone's progress and its aliases.
 func (s *Watchlog) DeleteAnime(ctx context.Context, id int64) error {
 	return execOne(ctx, s.db, "DELETE FROM anime WHERE id = ?", id)
-}
-
-// AnimeWatched reports whether anyone has watched an episode of a show.
-func (s *Watchlog) AnimeWatched(ctx context.Context, id int64) (bool, error) {
-	var watched bool
-	err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM watched_episodes WHERE anime_id = ?)", id).Scan(&watched)
-	return watched, err
 }
 
 // AnimeByAlias returns the show a file name's title was matched to before.
@@ -288,35 +324,60 @@ func (s *Watchlog) progress(ctx context.Context, where string, args ...any) ([]P
 }
 
 // SetWatched marks the episodes from first to last of a show as watched
-// by an account, or as not. ErrNotFound if the show is not on the watchlog.
+// by an account, or as not. What is watched is on its list. ErrNotFound if
+// the show is not on the watchlog.
 func (s *Watchlog) SetWatched(ctx context.Context, userID, animeID int64, first, last int, watched bool, source string) error {
 	if !watched {
 		_, err := s.db.ExecContext(ctx,
 			"DELETE FROM watched_episodes WHERE user_id = ? AND anime_id = ? AND episode BETWEEN ? AND ?", userID, animeID, first, last)
 		return err
 	}
-	_, err := s.db.ExecContext(ctx,
-		`WITH RECURSIVE numbers(n) AS (SELECT ? UNION ALL SELECT n + 1 FROM numbers WHERE n < ?)
-		 INSERT INTO watched_episodes (user_id, anime_id, episode, source, watched_at)
-		 SELECT ?, ?, n, ?, ? FROM numbers WHERE true
-		 ON CONFLICT (user_id, anime_id, episode) DO NOTHING`,
-		first, last, userID, animeID, source, s.unix())
-	if isForeignKeyViolation(err) {
-		return ErrNotFound
-	}
-	return err
+	now := s.unix()
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		before, err := lastWatched(ctx, tx, userID, animeID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx,
+			`WITH RECURSIVE numbers(n) AS (SELECT ? UNION ALL SELECT n + 1 FROM numbers WHERE n < ?)
+			 INSERT INTO watched_episodes (user_id, anime_id, episode, source, watched_at)
+			 SELECT ?, ?, n, ?, ? FROM numbers WHERE true
+			 ON CONFLICT (user_id, anime_id, episode) DO NOTHING`,
+			first, last, userID, animeID, source, now)
+		if isForeignKeyViolation(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := listWatched(ctx, tx, userID, animeID, FollowFollowing, now); err != nil {
+			return err
+		}
+		if last <= before {
+			return nil
+		}
+		return missWith(ctx, tx, userID, animeID, last, nil)
+	})
 }
 
 // MarkWatched records that the accounts watched an episode of a show in a
-// room. What they had watched before stays as it is. ErrNotFound if the
-// show is not on the watchlog.
+// room. What they had watched before stays as it is, but for when: seeing
+// an episode again is watching the show. Who gets on with the show was along
+// with the others (With). ErrNotFound if the show is not on the
+// watchlog.
 func (s *Watchlog) MarkWatched(ctx context.Context, userIDs []int64, animeID int64, episode int) error {
 	now := s.unix()
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		before := make(map[int64]int, len(userIDs))
 		for _, id := range userIDs {
-			_, err := tx.ExecContext(ctx,
+			last, err := lastWatched(ctx, tx, id, animeID)
+			if err != nil {
+				return err
+			}
+			before[id] = last
+			_, err = tx.ExecContext(ctx,
 				`INSERT INTO watched_episodes (user_id, anime_id, episode, source, watched_at) VALUES (?, ?, ?, 'auto', ?)
-				 ON CONFLICT (user_id, anime_id, episode) DO NOTHING`,
+				 ON CONFLICT (user_id, anime_id, episode) DO UPDATE SET source = 'auto', watched_at = excluded.watched_at`,
 				id, animeID, episode, now)
 			if isForeignKeyViolation(err) {
 				return ErrNotFound
@@ -324,31 +385,132 @@ func (s *Watchlog) MarkWatched(ctx context.Context, userIDs []int64, animeID int
 			if err != nil {
 				return err
 			}
+			if err := listWatched(ctx, tx, id, animeID, FollowNew, now); err != nil {
+				return err
+			}
+		}
+		for _, id := range userIDs {
+			// Seeing an episode again along with someone who is only
+			// getting there is not watching the show with them.
+			if episode <= before[id] {
+				continue
+			}
+			var locked bool
+			if err := tx.QueryRowContext(ctx, "SELECT with_locked FROM watch_list WHERE user_id = ? AND anime_id = ?", id, animeID).Scan(&locked); err != nil {
+				return err
+			}
+			if locked {
+				continue
+			}
+			for _, other := range userIDs {
+				if other == id {
+					continue
+				}
+				hits := 1
+				if before[id] == 0 && before[other] == 0 {
+					hits = withHits // they start it together
+				}
+				if _, err := tx.ExecContext(ctx,
+					`INSERT INTO watch_with (user_id, anime_id, other_id, mode, hits) VALUES (?, ?, ?, 'auto', ?)
+					 ON CONFLICT (user_id, anime_id, other_id) DO UPDATE SET hits = hits + excluded.hits, missed = 0`, id, animeID, other, hits); err != nil {
+					return err
+				}
+			}
+			if err := missWith(ctx, tx, id, animeID, episode, userIDs); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 }
 
-// SetFollow says how an account follows a show: one of the Follow modes.
-// ErrNotFound if the show is not on the watchlog.
-func (s *Watchlog) SetFollow(ctx context.Context, userID, animeID int64, mode string) error {
-	if mode == FollowFollowing {
-		_, err := s.db.ExecContext(ctx, "DELETE FROM watch_follow WHERE user_id = ? AND anime_id = ?", userID, animeID)
+// lastWatched is the last episode of a show an account has watched; 0 if
+// none.
+func lastWatched(ctx context.Context, tx *sql.Tx, userID, animeID int64) (last int, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(episode), 0) FROM watched_episodes WHERE user_id = ? AND anime_id = ?", userID, animeID).Scan(&last)
+	return last, err
+}
+
+// listWatched puts a show an account has just watched some of on its list,
+// as mode. One that was planned or on hold is followed (again), and so is a
+// new one with its second episode, or ticked by hand (mode following).
+func listWatched(ctx context.Context, tx *sql.Tx, userID, animeID int64, mode string, now int64) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO watch_list (user_id, anime_id, mode, changed_at) VALUES (?1, ?2, ?3, ?4)
+		 ON CONFLICT (user_id, anime_id) DO UPDATE SET mode = 'following', changed_at = excluded.changed_at
+		 WHERE mode IN ('planned', 'hold') OR mode = 'new' AND (excluded.mode = 'following'
+		   OR (SELECT COUNT(*) FROM watched_episodes WHERE user_id = ?1 AND anime_id = ?2) > 1)`,
+		userID, animeID, mode, now)
+	return err
+}
+
+// missWith counts an episode an account watched without those it watches
+// the show with, for who has not seen it either and is not among present;
+// after withMisses in a row it no longer watches it with them, and with who
+// only joined for one at once. Those picked
+// by hand stay.
+func missWith(ctx context.Context, tx *sql.Tx, userID, animeID int64, episode int, present []int64) error {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT other_id FROM watch_with WHERE user_id = ? AND anime_id = ? AND mode = 'auto'
+		 AND NOT EXISTS (SELECT 1 FROM watch_list l WHERE l.user_id = watch_with.user_id AND l.anime_id = watch_with.anime_id AND l.with_locked)
+		 AND COALESCE((SELECT MAX(episode) FROM watched_episodes w WHERE w.user_id = other_id AND w.anime_id = watch_with.anime_id), 0) < ?`,
+		userID, animeID, episode)
+	if err != nil {
 		return err
 	}
+	defer rows.Close()
+	var missing []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		if !slices.Contains(present, id) {
+			missing = append(missing, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range missing {
+		if _, err := tx.ExecContext(ctx, "UPDATE watch_with SET missed = missed + 1 WHERE user_id = ? AND anime_id = ? AND other_id = ?", userID, animeID, id); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM watch_with WHERE user_id = ? AND anime_id = ? AND mode = 'auto' AND (missed >= ? OR missed > 0 AND hits < ?)", userID, animeID, withMisses, withHits)
+	return err
+}
+
+// SetFollow puts a show on an account's list as mode, one of the Follow
+// modes. ErrNotFound if the show is not on the watchlog.
+func (s *Watchlog) SetFollow(ctx context.Context, userID, animeID int64, mode string) error {
 	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO watch_follow (user_id, anime_id, mode) VALUES (?, ?, ?) ON CONFLICT (user_id, anime_id) DO UPDATE SET mode = excluded.mode",
-		userID, animeID, mode)
+		`INSERT INTO watch_list (user_id, anime_id, mode, changed_at) VALUES (?, ?, ?, ?)
+		 ON CONFLICT (user_id, anime_id) DO UPDATE SET mode = excluded.mode, changed_at = excluded.changed_at`,
+		userID, animeID, mode, s.unix())
 	if isForeignKeyViolation(err) {
 		return ErrNotFound
 	}
 	return err
 }
 
-// ListFollows returns who follows which show casually or has dropped it.
+// RemoveFromList takes a show off an account's list, with what it watched
+// of it and who it watched it with.
+func (s *Watchlog) RemoveFromList(ctx context.Context, userID, animeID int64) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for _, table := range []string{"watch_list", "watched_episodes", "watch_with"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE user_id = ? AND anime_id = ?", userID, animeID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ListFollows returns the shows on everyone's lists.
 func (s *Watchlog) ListFollows(ctx context.Context) ([]Follow, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT user_id, anime_id, mode FROM watch_follow ORDER BY anime_id, user_id")
+		"SELECT user_id, anime_id, mode, changed_at, with_locked FROM watch_list ORDER BY anime_id, user_id")
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +518,7 @@ func (s *Watchlog) ListFollows(ctx context.Context) ([]Follow, error) {
 	out := []Follow{}
 	for rows.Next() {
 		var f Follow
-		if err := rows.Scan(&f.UserID, &f.AnimeID, &f.Mode); err != nil {
+		if err := rows.Scan(&f.UserID, &f.AnimeID, &f.Mode, &f.ChangedAt, &f.Locked); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -364,11 +526,122 @@ func (s *Watchlog) ListFollows(ctx context.Context) ([]Follow, error) {
 	return out, rows.Err()
 }
 
-// DeleteUser removes what a deleted account watched and how it followed.
+// SetWith says by hand whether an account watches a show with another.
+// ErrNotFound if the show is not on the watchlog.
+func (s *Watchlog) SetWith(ctx context.Context, userID, animeID, otherID int64, with bool) error {
+	mode := WithNo
+	if with {
+		mode = WithYes
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO watch_with (user_id, anime_id, other_id, mode) VALUES (?, ?, ?, ?)
+		 ON CONFLICT (user_id, anime_id, other_id) DO UPDATE SET mode = excluded.mode, missed = 0`,
+		userID, animeID, otherID, mode)
+	if isForeignKeyViolation(err) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// SetWithLocked fixes who an account watches a show with, or lets it be
+// found out by itself again. Fixed, who only joined for an episode is
+// forgotten. ErrNotFound if the show is not on its list.
+func (s *Watchlog) SetWithLocked(ctx context.Context, userID, animeID int64, locked bool) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "UPDATE watch_list SET with_locked = ? WHERE user_id = ? AND anime_id = ?", boolInt(locked), userID, animeID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		if locked {
+			_, err = tx.ExecContext(ctx, "DELETE FROM watch_with WHERE user_id = ? AND anime_id = ? AND mode = 'auto' AND hits < ?", userID, animeID, withHits)
+		}
+		return err
+	})
+}
+
+// ListWith returns who an account watches its shows with, and who not by
+// its own choice.
+func (s *Watchlog) ListWith(ctx context.Context, userID int64) ([]With, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT anime_id, other_id, CASE WHEN mode = 'auto' AND hits < ? THEN 'joined' ELSE mode END FROM watch_with WHERE user_id = ? ORDER BY anime_id, other_id", withHits, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []With{}
+	for rows.Next() {
+		var w With
+		if err := rows.Scan(&w.AnimeID, &w.OtherID, &w.Mode); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// History returns what an account watched before a time (unix seconds),
+// latest first: the episodes of a show marked together are one entry.
+func (s *Watchlog) History(ctx context.Context, userID, before int64, limit int) ([]Entry, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT anime_id, watched_at, source = 'auto', MIN(episode), MAX(episode), COUNT(*) FROM watched_episodes
+		 WHERE user_id = ? AND watched_at < ? GROUP BY anime_id, watched_at, source
+		 ORDER BY watched_at DESC, anime_id LIMIT ?`, userID, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Entry{}
+	for rows.Next() {
+		var e Entry
+		if err := rows.Scan(&e.AnimeID, &e.WatchedAt, &e.InRoom, &e.From, &e.To, &e.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if !out[i].InRoom {
+			continue
+		}
+		if out[i].WithIDs, err = s.along(ctx, userID, out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// along is who else a room marked an entry for.
+func (s *Watchlog) along(ctx context.Context, userID int64, e Entry) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT user_id FROM watched_episodes
+		 WHERE anime_id = ? AND watched_at = ? AND source = 'auto' AND episode BETWEEN ? AND ? AND user_id != ? ORDER BY user_id`,
+		e.AnimeID, e.WatchedAt, e.From, e.To, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// DeleteUser removes what a deleted account watched, its list and who
+// watched with it.
 func (s *Watchlog) DeleteUser(ctx context.Context, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		for _, table := range []string{"watched_episodes", "watch_follow"} {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE user_id = ?", id); err != nil {
+		for _, column := range []string{"watched_episodes WHERE user_id", "watch_list WHERE user_id", "watch_with WHERE user_id", "watch_with WHERE other_id"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+column+" = ?", id); err != nil {
 				return err
 			}
 		}

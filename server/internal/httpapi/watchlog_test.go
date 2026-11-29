@@ -156,7 +156,7 @@ func TestWatchlog(t *testing.T) {
 	// Bob stopped following it: alice may not say so, bob and admins may.
 	a.error(alice, "PUT", "/api/watchlog/follow/154587/bob", map[string]any{"mode": "dropped"}, 403, "You can only change your own progress.")
 	a.error(admin, "PUT", "/api/watchlog/follow/1/bob", map[string]any{"mode": "dropped"}, 404, "That show is not on the watchlog.")
-	a.error(admin, "PUT", "/api/watchlog/follow/154587/bob", map[string]any{"mode": "sometimes"}, 400, "The mode is following, casual or dropped.")
+	a.error(admin, "PUT", "/api/watchlog/follow/154587/bob", map[string]any{"mode": "sometimes"}, 400, "The mode is planned, following, casual, hold or dropped.")
 	var following struct {
 		Follows  []store.Follow
 		Progress []store.Progress
@@ -165,8 +165,8 @@ func TestWatchlog(t *testing.T) {
 	for _, mode := range []string{"dropped", "casual"} {
 		a.call(admin, "PUT", "/api/watchlog/follow/154587/bob", map[string]any{"mode": mode}, 204, nil)
 		a.call(alice, "GET", "/api/watchlog", nil, 200, &following)
-		if len(following.Follows) != 1 || following.Follows[0].Username != "bob" || following.Follows[0].AnimeID != 154587 ||
-			following.Follows[0].Mode != mode || following.Progress[0].WatchedAt == 0 {
+		if len(following.Follows) != 2 || following.Follows[1].Username != "bob" || following.Follows[1].AnimeID != 154587 ||
+			following.Follows[1].Mode != mode || following.Follows[0].Mode != "following" || following.Progress[0].WatchedAt == 0 {
 			t.Fatalf("%s: %+v", mode, following)
 		}
 	}
@@ -184,24 +184,61 @@ func TestWatchlog(t *testing.T) {
 	a.call(admin, "DELETE", "/api/watchlog/aliases/some%20frieren", nil, 204, nil)
 	a.error(admin, "DELETE", "/api/watchlog/aliases/some%20frieren", nil, 404, "That name is not linked to a show.")
 	a.call(alice, "GET", "/api/watchlog", nil, 200, &following)
-	if len(following.Follows) != 0 {
+	if len(following.Follows) != 2 || following.Follows[1].Mode != "following" {
 		t.Fatalf("follows still: %+v", following)
 	}
 
-	// Unticking past the show's end is fine; with everything unticked the
-	// account is no longer listed.
+	// Alice picks who she watches it with; that is hers alone.
+	a.error(alice, "PUT", "/api/watchlog/with/154587/alice", map[string]any{"with": true}, 400, "That is you.")
+	a.error(alice, "PUT", "/api/watchlog/with/154587/nobody", map[string]any{"with": true}, 404, "Unknown user.")
+	a.error(alice, "PUT", "/api/watchlog/with/1/bob", map[string]any{"with": true}, 404, "That show is not on the watchlog.")
+	a.call(alice, "PUT", "/api/watchlog/with/154587/bob", map[string]any{"with": true}, 204, nil)
+	for who, want := range map[*http.Client]int{alice: 1, bob: 0} {
+		var with struct{ With []store.With }
+		a.call(who, "GET", "/api/watchlog", nil, 200, &with)
+		if len(with.With) != want || want == 1 && with.With[0] != (store.With{Username: "bob", AnimeID: 154587, Mode: "yes"}) {
+			t.Fatalf("with: %+v", with)
+		}
+	}
+	// She fixes that; it shows on her list only.
+	a.error(alice, "PUT", "/api/watchlog/lock/1", map[string]any{"locked": true}, 404, "That show is not on your list.")
+	a.call(alice, "PUT", "/api/watchlog/lock/154587", map[string]any{"locked": true}, 204, nil)
+	for who, want := range map[*http.Client]bool{alice: true, bob: false} {
+		a.call(who, "GET", "/api/watchlog", nil, 200, &following)
+		if following.Follows[0].Username != "alice" || following.Follows[0].Locked != want || following.Follows[1].Locked {
+			t.Fatalf("locked: %+v", following.Follows)
+		}
+	}
+	// What she watched, and not what Bob did.
+	var history struct {
+		Entries []store.Entry
+		More    bool
+	}
+	a.call(alice, "GET", "/api/watchlog/history", nil, 200, &history)
+	if len(history.Entries) == 0 || history.More || history.Entries[0].AnimeID != 154587 || history.Entries[0].InRoom || history.Entries[0].With == nil {
+		t.Fatalf("history: %+v", history)
+	}
+	a.call(alice, "GET", "/api/watchlog/history?before=1", nil, 200, &history)
+	if len(history.Entries) != 0 {
+		t.Fatalf("history before: %+v", history)
+	}
+	a.error(a.client(), "GET", "/api/watchlog/history", nil, 401, "Please log in.")
+
+	// Unticking past the show's end is fine.
 	a.call(alice, "PUT", "/api/watchlog/progress/154587/alice", map[string]any{"from": 1, "to": 9999, "watched": false}, 200, &changed)
 	if len(changed.Watched) != 0 {
 		t.Fatalf("cleared: %+v", changed)
 	}
-	// Bob has watched some of it: only an admin removes it.
-	a.error(alice, "DELETE", "/api/watchlog/anime/154587", nil, 403, "Someone has watched this show: only admins can remove it.")
+	// Off her list, it is still on Bob's; only an admin removes it for all.
+	a.call(alice, "DELETE", "/api/watchlog/list/154587", nil, 204, nil)
+	a.call(alice, "GET", "/api/watchlog", nil, 200, &following)
+	if len(following.Follows) != 1 || following.Follows[0].Username != "bob" {
+		t.Fatalf("off the list: %+v", following)
+	}
+	a.error(alice, "DELETE", "/api/watchlog/anime/154587", nil, 403, "Only admins can remove a show for everyone.")
 	a.call(admin, "DELETE", "/api/watchlog/anime/154587", nil, 204, nil)
 	a.call(alice, "GET", "/api/watchlog", nil, 200, &log)
 	if len(log.Anime) != 0 || len(log.Progress) != 0 {
 		t.Fatalf("after delete: %+v", log)
 	}
-	// A show nobody has watched is anyone's to remove.
-	a.call(alice, "POST", "/api/watchlog/anime", map[string]any{"id": 154587}, 200, nil)
-	a.call(alice, "DELETE", "/api/watchlog/anime/154587", nil, 204, nil)
 }

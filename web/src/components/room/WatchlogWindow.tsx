@@ -5,8 +5,8 @@ import { Modal } from '../Modal'
 import { WatchlogView } from '../watchlog/WatchlogView'
 import { useRoomStore } from './RoomContext'
 
-// The watchlog over the room, without leaving it: the people who are here
-// compared, the show that plays first; a show's next episode opens in the
+// The watchlog over the room, without leaving it: it knows who is here, and
+// the show that plays comes first; a show's next episode opens in the
 // desktop's Firefox. For accounts, while the watchlog is on.
 export function WatchlogWindow({ onClose }: { onClose: () => void }) {
   const store = useRoomStore()
@@ -15,15 +15,17 @@ export function WatchlogWindow({ onClose }: { onClose: () => void }) {
   // Who left the watchlog is not on it, here either.
   const present = useMemo(() => [...users.values()].filter((u) => !u.anonymous && !u.watchlogOff)
     .map((u) => ({ username: u.username, nickname: u.nickname, nameColor: u.nameColor, avatarUrl: u.avatarUrl })), [users])
-  // A suggestion that goes was saved or dismissed: ask again, once the
-  // server has written it down.
+  // A suggestion that goes was saved or dismissed, and an episode that ends
+  // may be saved without one (said ahead): ask again, once the server has
+  // written it down.
   const open = store.watchProposal.value !== null
+  const plays = store.watchPlaying.value !== null
   const [version, setVersion] = useState(0)
   useEffect(() => {
-    if (open) return
+    if (open || plays) return
     const timer = window.setTimeout(() => setVersion((v) => v + 1), 1000)
     return () => window.clearTimeout(timer)
-  }, [open])
+  }, [open, plays])
   if (!user) return null
   // Opening an episode changes what everyone watches, as the remote does;
   // the window closes for it to be seen.

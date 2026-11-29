@@ -13,15 +13,16 @@ const statuses: { id: Status; label: string }[] = [
 ]
 
 // The shows as rows and the people as columns, with what they can watch
-// together last. Shows the group can go on with come first. A number opens
+// together last. What one of them watched last comes first. A number opens
 // that person's episodes, a show's name the show.
-export function WatchTable({ anime, people, self, playing, watchedOf, modeOf, onOpen, onShow }: {
+export function WatchTable({ anime, people, self, playing, watchedOf, watchedAt, modeOf, onOpen, onShow }: {
   anime: WatchAnime[]
   people: WatchPerson[]
   self: string // my username
   playing?: number // the anime being watched right now: first, and marked
   watchedOf: (animeId: number, username: string) => readonly WatchRange[]
-  modeOf: (animeId: number, username: string) => WatchMode // who does not follow it is left out of Together
+  watchedAt: (animeId: number, username: string) => number // when they watched it last; 0 if never
+  modeOf: (animeId: number, username: string) => WatchMode | null // who does not follow it is left out of Together
   onOpen: (anime: WatchAnime, person: WatchPerson) => void // someone's episodes of a show
   onShow: (anime: WatchAnime) => void
 }) {
@@ -37,12 +38,12 @@ export function WatchTable({ anime, people, self, playing, watchedOf, modeOf, on
     const following = open.filter((u) => watchedOf(a.id, u).length > 0 && modeOf(a.id, u) === 'following')
     const started = people.some((p) => watchedOf(a.id, p.username).length > 0)
     return {
-      anime: a, going: following.length > 0, started,
+      anime: a, going: following.length > 0, started, recent: Math.max(0, ...people.map((p) => watchedAt(a.id, p.username))),
       // Once all who started it have finished or dropped it, it is done.
       together: together(a, following.length ? following : started ? [] : open, (u) => watchedOf(a.id, u)),
     }
   })
-  rows.sort((a, b) => Number(b.anime.id === playing) - Number(a.anime.id === playing) || Number(b.going) - Number(a.going) || a.anime.title.localeCompare(b.anime.title))
+  rows.sort((a, b) => Number(b.anime.id === playing) - Number(a.anime.id === playing) || b.recent - a.recent || a.anime.title.localeCompare(b.anime.title))
   // In progress while someone is in the middle of it; finished once all who
   // started it have finished or dropped it.
   const statusOf = (r: typeof rows[number]): Status => (r.going ? 'going' : r.started ? 'done' : 'new')

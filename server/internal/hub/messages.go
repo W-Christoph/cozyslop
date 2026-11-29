@@ -78,6 +78,8 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 		return
 	case "watch_answer", "watch_earlier", "watch_episode":
 		err = r.editProposal(ctx, c, msg)
+	case "watch_mark":
+		err = r.markPlaying(c, msg.Mark)
 	case "watch_anime":
 		go func() { r.report(c, msg.Type, r.changeProposalShow(ctx, c, msg.ID, msg.AnimeID)) }()
 		return

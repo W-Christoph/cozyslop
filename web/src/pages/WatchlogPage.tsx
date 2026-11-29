@@ -9,7 +9,7 @@ export function WatchlogPage() {
   const user = me.value
   return (
     <div class={styles.page}>
-      <PageLayout wide title="Watchlog" subtitle="Who has watched how far, and what you can watch together.">
+      <PageLayout wide title="Watchlog" subtitle="What you can watch, what you are waiting for, and what you have seen.">
         {user?.watchlogOff ? <Notice>You left the watchlog. Take part again in the settings, under Room.</Notice>
           : user ? <WatchlogView user={user} /> : <>
           <Notice>Log in to see the watchlog.</Notice>

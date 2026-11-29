@@ -36,16 +36,20 @@ const (
 	// Shares of an episode someone saw: to be asked about it, and for the
 	// answer to be yes unless they say no.
 	watchListed  = 0.2
-	watchChecked = 0.6
+	watchChecked = 0.7
 	// A web page keeps a video that is over, paused at its end; one paused
 	// this far in, during the credits, counts as over too.
 	watchEnding = 0.9
 	maxEpisode  = 9999
+	// An episode that starts again this soon goes on: the player was away
+	// for a moment, or was paused at the end. Who said no to it stays asked
+	// nothing.
+	watchResumes = 10 * time.Minute
 )
 
 // watchSaveAfter is how long a suggestion waits before it is saved by
 // itself. A variable for tests.
-var watchSaveAfter = 2 * time.Minute
+var watchSaveAfter = time.Minute
 
 // playStatus is the play helper's answer to GET /status.
 type playStatus struct {
@@ -94,6 +98,16 @@ type watching struct {
 	pageURL  string // the page's address, if it is a web address
 	length   int
 	seen     map[string]*viewer // by identity key
+	// marks is what people said ahead about marking it, "yes" or "no", by
+	// identity key; who said nothing is asked.
+	marks map[string]string
+}
+
+// refusal is an episode that ended, and who had said no to it.
+type refusal struct {
+	key string
+	at  time.Time
+	who []string
 }
 
 // viewer is the parts of an episode one account saw.
@@ -101,6 +115,7 @@ type viewer struct {
 	userID   int64
 	nickname string
 	parts    map[int]bool
+	sent     WatchMine // where it stands, as they were told last
 }
 
 // proposal is a suggestion to mark an episode watched.
@@ -124,6 +139,58 @@ func (w *watching) playing() *WatchPlaying {
 	return p
 }
 
+// share is how much of the episode v saw, 0 to 1.
+func (w *watching) share(v *viewer) float64 {
+	if w.length <= 0 {
+		return 0
+	}
+	return min(1, float64(len(v.parts))/float64((w.length+watchBucket-1)/watchBucket))
+}
+
+// mineFor is where the episode stands for m; nil for who is not followed.
+func (w *watching) mineFor(m *member) *WatchMine {
+	if w == nil || !w.known || !tracked(m) {
+		return nil
+	}
+	mine := &WatchMine{At: watchChecked, Length: w.length, Mark: "auto"}
+	if v := w.seen[m.key]; v != nil {
+		// Down, so that 70% is said only once it is reached.
+		mine.Seen = math.Floor(w.share(v)*100+1e-9) / 100
+	}
+	if mark := w.marks[m.key]; mark != "" {
+		mine.Mark = mark
+	}
+	return mine
+}
+
+// sendMineLocked tells m where the episode stands for them, if that changed.
+func (w *watching) sendMineLocked(m *member) {
+	mine, v := w.mineFor(m), w.seen[m.key]
+	if mine == nil || v == nil || v.sent == *mine {
+		return
+	}
+	v.sent = *mine
+	for _, c := range m.clients {
+		c.send(watchMineMsg{Type: "watch_mine", Mine: mine})
+	}
+}
+
+// viewerLocked is m's part of the episode, from now on.
+func (w *watching) viewerLocked(m *member) *viewer {
+	v := w.seen[m.key]
+	if v == nil {
+		v = &viewer{userID: m.user.ID, parts: make(map[int]bool)}
+		w.seen[m.key] = v
+	}
+	v.nickname = m.user.Nickname
+	return v
+}
+
+// answered: everyone asked has said whether they watched it.
+func (p *proposal) answered() bool {
+	return !slices.ContainsFunc(p.Viewers, func(v WatchViewer) bool { return !v.Answered })
+}
+
 // proposal suggests the episode for those who saw enough of it; nil if
 // nobody did. A page without a show suggests nothing: other videos
 // have episodes too, and nobody said that this one is a show's.
@@ -131,17 +198,17 @@ func (w *watching) proposal() *proposal {
 	if !w.known || w.length <= 0 || w.page && w.anime == nil {
 		return nil
 	}
-	parts := float64((w.length + watchBucket - 1) / watchBucket)
 	p := &proposal{alias: w.name.Alias(), pageURL: w.pageURL, users: make(map[string]int64)}
 	p.Episode, p.File = w.name.Episode, w.file
 	p.setAnime(w.anime, w.name.Title)
 	for key, v := range w.seen {
-		share := min(1, float64(len(v.parts))/parts)
-		if share < watchListed {
+		share, mark := w.share(v), w.marks[key]
+		if mark == "no" || mark == "" && share < watchListed {
 			continue
 		}
-		p.Viewers = append(p.Viewers, WatchViewer{Key: key, Nickname: v.nickname,
-			Coverage: math.Round(share*100) / 100, Checked: share >= watchChecked})
+		// Yes said ahead is their answer, if it can be saved as it is.
+		p.Viewers = append(p.Viewers, WatchViewer{Key: key, Nickname: v.nickname, Coverage: math.Round(share*100) / 100,
+			Checked: mark == "yes" || share >= watchChecked, Answered: mark == "yes" && p.saveable()})
 		p.users[key] = v.userID
 	}
 	if len(p.Viewers) == 0 {
@@ -247,6 +314,7 @@ func (r *Room) sendProposalLocked() {
 func (r *Room) watchlogLeftLocked(m *member) {
 	if r.watch != nil {
 		delete(r.watch.seen, m.key)
+		delete(r.watch.marks, m.key)
 	}
 	if p := r.proposal; p != nil {
 		if i := p.viewer(m.key); i >= 0 {
@@ -334,17 +402,15 @@ func (r *Room) checkPlayback(ctx context.Context) {
 		w.length = st.Length
 	}
 	part := st.Time / watchBucket
-	for key, m := range r.members {
-		if !tracked(m) || !seesStreamLocked(m) {
+	for _, m := range r.members {
+		if !tracked(m) {
 			continue
 		}
-		v := w.seen[key]
-		if v == nil {
-			v = &viewer{userID: m.user.ID, parts: make(map[int]bool)}
-			w.seen[key] = v
+		v := w.viewerLocked(m)
+		if seesStreamLocked(m) {
+			v.parts[part] = true
 		}
-		v.nickname = m.user.Nickname
-		v.parts[part] = true
+		w.sendMineLocked(m)
 	}
 }
 
@@ -352,7 +418,7 @@ func (r *Room) checkPlayback(ctx context.Context) {
 // nor an earlier episode knows is followed all the same: someone may say
 // which show it is (linkPlaying).
 func (r *Room) startWatching(ctx context.Context, file, key string, name episode.Name, known, page bool) *watching {
-	w := &watching{file: file, key: key, name: name, known: known, page: page, seen: make(map[string]*viewer)}
+	w := &watching{file: file, key: key, name: name, known: known, page: page, seen: make(map[string]*viewer), marks: make(map[string]string)}
 	if w.known {
 		w.anime, w.linked = r.findAnime(ctx, w.name)
 	}
@@ -369,6 +435,11 @@ func (r *Room) startWatching(ctx context.Context, file, key string, name episode
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.refused.key == key && time.Since(r.refused.at) < watchResumes {
+		for _, who := range r.refused.who {
+			w.marks[who] = "no"
+		}
+	}
 	r.watch = w
 	if w.known {
 		r.sendPlayingLocked(w)
@@ -464,20 +535,34 @@ func (r *Room) endWatching(ctx context.Context) {
 	if w.known {
 		r.sendPlayingLocked(nil)
 	}
+	r.refused = refusal{key: w.key, at: time.Now()}
+	for key, mark := range w.marks {
+		if mark == "no" {
+			r.refused.who = append(r.refused.who, key)
+		}
+	}
 	p := w.proposal()
 	var old *proposal
+	saved := p != nil && p.answered() // all said so ahead: nobody is asked
 	if p != nil {
 		old = r.takeProposalLocked()
-		r.proposalSeq++
-		p.ID = r.proposalSeq
-		r.proposal = p
-		r.countEarlierLocked(ctx, p)
-		r.scheduleLocked(p)
-		r.sendProposalLocked()
+		if !saved {
+			r.proposalSeq++
+			p.ID = r.proposalSeq
+			r.proposal = p
+			r.countEarlierLocked(ctx, p)
+			r.scheduleLocked(p)
+		}
+		if !saved || old != nil {
+			r.sendProposalLocked()
+		}
 	}
 	r.mu.Unlock()
 	if old != nil {
 		r.saveProposal(ctx, old)
+	}
+	if saved {
+		r.saveProposal(ctx, p)
 	}
 }
 
@@ -611,7 +696,7 @@ func (r *Room) editProposal(ctx context.Context, c *Client, msg ClientMsg) error
 		p.Viewers[i].Checked, p.Viewers[i].Answered = msg.Checked, true
 		// With everyone's answer there is nothing left to wait for. An
 		// answer does not put the saving off, as a correction does.
-		if !slices.ContainsFunc(p.Viewers, func(v WatchViewer) bool { return !v.Answered }) {
+		if p.answered() {
 			r.takeProposalLocked()
 			r.sendProposalLocked()
 			r.mu.Unlock()
@@ -637,6 +722,32 @@ func (r *Room) editProposal(ctx context.Context, c *Client, msg ClientMsg) error
 	r.scheduleLocked(p)
 	r.sendProposalLocked()
 	r.mu.Unlock()
+	return nil
+}
+
+// markPlaying says ahead whether the episode playing is marked for c's
+// account when it ends (watch_mark): yes or no, whatever they see of it and
+// wherever they are by then, or auto, which asks them as usual.
+func (r *Room) markPlaying(c *Client, mark string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w := r.watch
+	if !tracked(c.m) {
+		return ErrNotAllowed
+	}
+	if w == nil || !w.known {
+		return &userError{"No episode is playing."}
+	}
+	switch mark {
+	case "yes", "no":
+		w.marks[c.m.key] = mark
+	case "auto":
+		delete(w.marks, c.m.key)
+	default:
+		return &userError{"The mark is auto, yes or no."}
+	}
+	w.viewerLocked(c.m)
+	w.sendMineLocked(c.m)
 	return nil
 }
 

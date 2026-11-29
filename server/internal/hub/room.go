@@ -101,7 +101,8 @@ type Room struct {
 	// open suggestion to mark one watched.
 	statusURL   string
 	watch       *watching
-	watchMisses int // only the polling goroutine uses it
+	refused     refusal // who said no to the episode that ended last
+	watchMisses int     // only the polling goroutine uses it
 	proposal    *proposal
 	proposalSeq int64
 	showLimit   *ratelimit.Limiter // per person: shows picked, which may ask AniList
@@ -642,6 +643,7 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (*Client, error) {
 		WindowTitle: r.title,
 		Playing:     r.watch.playingFor(m),
 		Watch:       r.proposal.viewFor(m),
+		Mine:        r.watch.mineFor(m),
 	})
 	var resync []*Client
 	if isNew {

@@ -255,3 +255,55 @@ func TestMigrateRejectsBrokenReferences(t *testing.T) {
 		t.Fatalf("failed migration changed sessions: %v", got)
 	}
 }
+
+// Migration 0005 of the watchlog gives everyone a list, and who they watch
+// with from who was waited for.
+func TestMigrateWatchlogLists(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "watchlog.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"0001_init", "0002_follow", "0003_address_airing", "0004_last_page"} {
+		body, err := watchlogMigrations.ReadFile("migrations/watchlog/" + name + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, string(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 1 and 2 follow show 1; 3 has finished it, 4 is casual, 5 only dropped it.
+	_, err = db.ExecContext(ctx, `PRAGMA user_version = 4;
+		INSERT INTO anime (id, title, episodes, added_at) VALUES (1, 'Show', 12, 50), (2, 'Airing', NULL, 60);
+		INSERT INTO watched_episodes (user_id, anime_id, episode, source, watched_at) VALUES
+		(1, 1, 4, 'auto', 100), (1, 1, 5, 'auto', 200), (2, 1, 1, 'manual', 100), (3, 1, 12, 'auto', 100), (4, 1, 3, 'auto', 100), (1, 2, 1, 'auto', 100);
+		INSERT INTO watch_follow (user_id, anime_id, mode) VALUES (4, 1, 'casual'), (5, 1, 'dropped')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s, err := OpenWatchlog(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.ListFollows(ctx)
+	want := []Follow{
+		{UserID: 1, AnimeID: 1, Mode: "following", ChangedAt: 200}, {UserID: 2, AnimeID: 1, Mode: "following", ChangedAt: 100},
+		{UserID: 3, AnimeID: 1, Mode: "following", ChangedAt: 100}, {UserID: 4, AnimeID: 1, Mode: "casual", ChangedAt: 100},
+		{UserID: 5, AnimeID: 1, Mode: "dropped", ChangedAt: 50}, {UserID: 1, AnimeID: 2, Mode: "following", ChangedAt: 100},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("lists: %v %+v", err, got)
+	}
+	for user, want := range map[int64][]With{
+		1: {{OtherID: 2, AnimeID: 1, Mode: WithAuto}}, 2: {{OtherID: 1, AnimeID: 1, Mode: WithAuto}}, 3: {}, 4: {}, 5: {},
+	} {
+		if got, err := s.ListWith(ctx, user); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("with %d: %v %+v", user, err, got)
+		}
+	}
+}

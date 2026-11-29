@@ -1,0 +1,20 @@
+/* In the sheet under the "Watching" bar (WatchPanel). */
+.sheetLine { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--space-2); }
+.good { color: var(--success-text); font-weight: 600; }
+.error { color: var(--danger-text); }
+.meter { position: relative; height: 8px; margin: 6px 0 16px; border-radius: var(--radius); background: var(--color-message-bg); }
+.meter > span { display: block; height: 100%; border-radius: var(--radius); background: var(--color-text-muted); }
+.meter > .full { background: var(--success); }
+.meter > i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--color-text); }
+.meter > i span { position: absolute; top: 15px; left: 50%; transform: translateX(-50%); color: var(--color-text-muted); font-size: var(--text-2xs); font-style: normal; }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.groupLabel { font-weight: 600; }
+.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; border-radius: var(--radius-md); background: var(--color-message-bg); }
+.segments button { min-height: 32px; padding: 0 4px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text); font: 600 0.95em var(--font-ui); cursor: pointer; }
+.segments button:hover:not(:disabled) { background: var(--color-message-hover); }
+.segments button:disabled { opacity: 0.6; cursor: default; }
+.segments button[aria-pressed='true'] { background: var(--color-accent); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.segments.main button[aria-pressed='true'] { background: var(--color-orange); color: var(--color-on-orange); }
+.muted { color: var(--color-text-muted); }
+.link { display: inline-flex; align-items: center; min-height: 24px; padding: 0; border: 0; background: none; color: var(--color-text-muted); font: inherit; font-size: 0.9em; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+.link:hover { color: var(--color-text); text-decoration-style: solid; }

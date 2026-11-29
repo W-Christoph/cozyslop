@@ -1,4 +1,5 @@
-import type { WatchAnime } from '../../api'
+import type { WatchAnime, WatchRange } from '../../api'
+import { finished, lastEpisode, nextEpisode, rangeText, skipped } from './episodes'
 
 // Whether episode n of a show is out, as far as AniList says: those before
 // the next one announced are, that one once its time has come, and none
@@ -23,6 +24,20 @@ export function airsOn(at: number, now = Date.now()) {
   return date.toLocaleString(undefined, far
     ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }
     : { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+// Where someone is in a show, as a line: "Up to ep 15", and at its end "Up
+// to date · Ep 13 airs Sat 14:00" or "Finished · eps 1–14 not marked".
+export function standing(anime: WatchAnime, watched: readonly WatchRange[], now = Date.now()) {
+  if (watched.length === 0) return 'Not started'
+  if (finished(watched, anime.episodes)) {
+    const gaps = skipped(watched)
+    const one = gaps.length === 1 && gaps[0][0] === gaps[0][1]
+    return gaps.length === 0 ? 'Finished' : `Finished · ${one ? 'ep' : 'eps'} ${gaps.map(rangeText).join(', ')} not marked`
+  }
+  const next = nextEpisode(watched)
+  if (aired(anime, next, now)) return `Up to ep ${lastEpisode(watched)}`
+  return next === anime.nextEpisode && anime.nextAiringAt !== null ? `Up to date · Ep ${next} airs ${airsOn(anime.nextAiringAt, now)}` : 'Up to date'
 }
 
 // The page of episode n where the show is watched; "" if nobody knows. A

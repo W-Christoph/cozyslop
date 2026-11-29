@@ -69,7 +69,8 @@ func (s *Server) allowAniList(w http.ResponseWriter, u *store.User) bool {
 }
 
 func (s *Server) getWatchlog(w http.ResponseWriter, r *http.Request) {
-	if s.watchlogUser(w, r) == nil {
+	u := s.watchlogUser(w, r)
+	if u == nil {
 		return
 	}
 	ctx := r.Context()
@@ -84,6 +85,11 @@ func (s *Server) getWatchlog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	follows, err := s.watchlog.ListFollows(ctx)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	with, err := s.watchlog.ListWith(ctx, u.ID)
 	if err != nil {
 		s.internalError(w, r, err)
 		return
@@ -113,11 +119,11 @@ func (s *Server) getWatchlog(w http.ResponseWriter, r *http.Request) {
 		NameColor string `json:"nameColor"`
 		AvatarURL string `json:"avatarUrl"`
 	}
-	watched := map[int64]bool{}
+	listed := map[int64]bool{}
 	keptProgress := progress[:0]
 	for _, p := range progress {
 		if p.Username = names[p.UserID]; p.Username != "" {
-			watched[p.UserID] = true
+			listed[p.UserID] = true
 			keptProgress = append(keptProgress, p)
 		}
 	}
@@ -128,6 +134,8 @@ func (s *Server) getWatchlog(w http.ResponseWriter, r *http.Request) {
 	keptFollows := follows[:0]
 	for _, f := range follows {
 		if f.Username = names[f.UserID]; f.Username != "" {
+			listed[f.UserID] = true
+			f.Locked = f.Locked && f.UserID == u.ID // the others' own business
 			keptFollows = append(keptFollows, f)
 		}
 	}
@@ -135,13 +143,19 @@ func (s *Server) getWatchlog(w http.ResponseWriter, r *http.Request) {
 		a, b := keptFollows[i], keptFollows[j]
 		return a.AnimeID < b.AnimeID || a.AnimeID == b.AnimeID && a.Username < b.Username
 	})
+	keptWith := with[:0]
+	for _, o := range with {
+		if o.Username = names[o.OtherID]; o.Username != "" {
+			keptWith = append(keptWith, o)
+		}
+	}
 	people := []person{}
 	for _, u := range users {
-		if watched[u.ID] {
+		if listed[u.ID] && names[u.ID] != "" {
 			people = append(people, person{u.Username, u.Nickname, u.NameColor, avatarURL(u)})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"anime": anime, "people": people, "progress": keptProgress, "follows": keptFollows, "aliases": aliases})
+	writeJSON(w, http.StatusOK, map[string]any{"anime": anime, "people": people, "progress": keptProgress, "follows": keptFollows, "with": keptWith, "aliases": aliases})
 }
 
 // searchAnime asks AniList for shows to add.
@@ -264,25 +278,17 @@ func (s *Server) setAnimeAddress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, a)
 }
 
-// deleteAnime takes a show off the watchlog with everyone's progress: an
-// admin, or anyone while nobody has watched any of it.
+// deleteAnime takes a show off the watchlog, and off everyone's lists with
+// their progress. Admins only; everyone else takes it off their own list.
 func (s *Server) deleteAnime(w http.ResponseWriter, r *http.Request) {
 	u := s.watchlogUser(w, r)
 	if u == nil {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	// A show nobody has watched was added by mistake: anyone takes it off.
 	if !u.Admin {
-		watched, err := s.watchlog.AnimeWatched(r.Context(), id)
-		if err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-		if watched {
-			writeError(w, http.StatusForbidden, "Someone has watched this show: only admins can remove it.")
-			return
-		}
+		writeError(w, http.StatusForbidden, "Only admins can remove a show for everyone.")
+		return
 	}
 	err := s.watchlog.DeleteAnime(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -384,9 +390,9 @@ func (s *Server) setProgress(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, store.Progress{Username: target.Username, AnimeID: a.ID, Watched: watched})
 }
 
-// setFollow says how someone follows a show: yourself, or anyone as an
-// admin. The others wait for who is following; not for who watches along
-// casually or has dropped it. What they watched stays.
+// setFollow says how a show is on someone's list: your own, or anyone's as
+// an admin. The others wait for who is following; not for who watches along
+// casually, has paused or has dropped it. What they watched stays.
 func (s *Server) setFollow(w http.ResponseWriter, r *http.Request) {
 	u := s.watchlogUser(w, r)
 	if u == nil {
@@ -398,8 +404,10 @@ func (s *Server) setFollow(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if req.Mode != store.FollowFollowing && req.Mode != store.FollowCasual && req.Mode != store.FollowDropped {
-		writeError(w, http.StatusBadRequest, "The mode is following, casual or dropped.")
+	switch req.Mode {
+	case store.FollowPlanned, store.FollowFollowing, store.FollowCasual, store.FollowHold, store.FollowDropped:
+	default:
+		writeError(w, http.StatusBadRequest, "The mode is planned, following, casual, hold or dropped.")
 		return
 	}
 	target := u
@@ -416,6 +424,120 @@ func (s *Server) setFollow(w http.ResponseWriter, r *http.Request) {
 	err := s.watchlog.SetFollow(r.Context(), target.ID, id, req.Mode)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "That show is not on the watchlog.")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// removeFromList takes a show off your own list, with what you watched of it.
+func (s *Server) removeFromList(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("anime"), 10, 64)
+	if err := s.watchlog.RemoveFromList(r.Context(), u.ID, id); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setWith says whether you watch a show with someone, and so wait for them.
+// It changes nothing for them.
+func (s *Server) setWith(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	var req struct {
+		With bool `json:"with"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	other := s.watchlogTarget(w, r)
+	if other == nil {
+		return
+	}
+	if other.ID == u.ID {
+		writeError(w, http.StatusBadRequest, "That is you.")
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("anime"), 10, 64)
+	err := s.watchlog.SetWith(r.Context(), u.ID, id, other.ID, req.With)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That show is not on the watchlog.")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+const historyPage = 100 // entries
+
+// getHistory is what you watched, latest first; with ?before=<unix s>, what
+// you watched before that.
+func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	before, err := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	if err != nil {
+		before = 1 << 60
+	}
+	entries, err := s.watchlog.History(r.Context(), u.ID, before, historyPage)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	users, err := s.store.ListUsers(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	names := map[int64]string{}
+	for _, u := range users {
+		if !u.Disabled && !u.WatchlogOff {
+			names[u.ID] = u.Username
+		}
+	}
+	for i := range entries {
+		entries[i].With = []string{}
+		for _, id := range entries[i].WithIDs {
+			if names[id] != "" {
+				entries[i].With = append(entries[i].With, names[id])
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "more": len(entries) == historyPage})
+}
+
+// setWithLocked fixes who you watch a show with: nobody is added or taken
+// out by itself. With nobody picked, you watch it alone.
+func (s *Server) setWithLocked(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	var req struct {
+		Locked bool `json:"locked"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("anime"), 10, 64)
+	err := s.watchlog.SetWithLocked(r.Context(), u.ID, id, req.Locked)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That show is not on your list.")
 		return
 	}
 	if err != nil {

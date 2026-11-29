@@ -195,7 +195,7 @@ func TestWatchSuggestsAndSaves(t *testing.T) {
 	requireEqual(t, lastProposal(t, c) == nil, true)
 	requireEqual(t, lastProposal(t, g) == nil, true)
 	requireEqual(t, lastProposal(t, ad) == nil, true)
-	if p.ApplyAt < time.Now().Add(watchSaveAfter-time.Minute).UnixMilli() {
+	if p.ApplyAt < time.Now().Add(watchSaveAfter-10*time.Second).UnixMilli() {
 		t.Fatalf("applyAt %d", p.ApplyAt)
 	}
 
@@ -248,7 +248,7 @@ func TestWatchSuggestsAndSaves(t *testing.T) {
 	// lowering progress.
 	searches := d.searched()
 	watchSaveAfter = 50 * time.Millisecond
-	t.Cleanup(func() { watchSaveAfter = 2 * time.Minute })
+	t.Cleanup(func() { watchSaveAfter = time.Minute })
 	f.r.Handle(f.ctx, bob, ClientMsg{Type: "watching", Watching: true})
 	f.play(d, "[SubsPlease] Sousou no Frieren - 03 (1080p).mkv", nil)
 	requireEqual(t, d.searched(), searches)
@@ -632,4 +632,65 @@ func TestWatchlogFollowsAiring(t *testing.T) {
 	ids, err := f.h.Watchlog.AiringAnime(f.ctx)
 	requireOK(t, err)
 	requireEqual(t, len(ids), 0)
+}
+
+// What people say ahead about marking the episode playing, and how much of
+// it they are told they saw.
+func TestWatchMarkAhead(t *testing.T) {
+	f, d := newWatchFixture(t)
+	alice, a := f.join(f.user("alice"))
+	f.r.Handle(f.ctx, alice, ClientMsg{Type: "watching", Watching: true})
+	bob, b := f.join(f.user("bob"))
+	guest, g := f.join(anon("guest"))
+	mark := func(c *Client, mark string) { f.r.Handle(f.ctx, c, ClientMsg{Type: "watch_mark", Mark: mark}) }
+
+	mark(alice, "yes")
+	requireEqual(t, a.wait(t, "error").(errorMsg).Message, "No episode is playing.")
+	mark(guest, "yes")
+	requireEqual(t, g.wait(t, "error").(errorMsg).Message, "You are not allowed to do that.")
+
+	// Alice sees it all and says no; bob sees nothing of it and says yes.
+	// Nobody is asked.
+	f.play(d, "Show - 01.mkv", func(s int) {
+		if s == 80 {
+			mark(alice, "no")
+			mark(bob, "maybe")
+			mark(bob, "yes")
+		}
+	})
+	requireEqual(t, b.wait(t, "error").(errorMsg).Message, "The mark is auto, yes or no.")
+	mine := a.wait(t, "watch_mine").(watchMineMsg).Mine
+	requireEqual(t, *mine, WatchMine{Seen: 0.1, At: 0.7, Length: 100, Mark: "auto"})
+	for mine.Seen < 0.8 {
+		mine = a.wait(t, "watch_mine").(watchMineMsg).Mine
+	}
+	requireEqual(t, a.wait(t, "watch_mine").(watchMineMsg).Mine.Mark, "no")
+	requireEqual(t, *b.wait(t, "watch_mine").(watchMineMsg).Mine, WatchMine{At: 0.7, Length: 100, Mark: "auto"})
+	requireEqual(t, *b.wait(t, "watch_mine").(watchMineMsg).Mine, WatchMine{At: 0.7, Length: 100, Mark: "yes"})
+	requireEqual(t, g.count("watch_mine"), 0)
+	requireEqual(t, a.count("watch")+b.count("watch"), 0)
+	requireEqual(t, f.progress()["alice"], "")
+	requireEqual(t, f.progress()["bob"], "1")
+
+	// The same episode right after goes on: alice's no still holds.
+	f.play(d, "Show - 01.mkv", nil)
+	requireEqual(t, a.count("watch"), 0)
+	requireEqual(t, f.progress()["alice"], "")
+
+	// Another is asked about as usual, from 70% on with yes; taken back, a
+	// mark is no answer.
+	f.play(d, "Show - 02.mkv", func(s int) {
+		if s == 10 {
+			mark(alice, "no")
+			mark(alice, "auto")
+			mark(bob, "yes")
+		}
+		f.r.Handle(f.ctx, alice, ClientMsg{Type: "watching", Watching: s < 60})
+	})
+	p := lastProposal(t, a)
+	requireEqual(t, p.Viewers[0], WatchViewer{Key: alice.m.key, Nickname: "alice nick", Coverage: 0.6, Earlier: 1})
+	requireEqual(t, lastProposal(t, b).Viewers[0].Answered, true)
+	f.r.Handle(f.ctx, alice, ClientMsg{Type: "watch_answer", ID: p.ID, Checked: true})
+	requireEqual(t, f.progress()["alice"], "2")
+	requireEqual(t, f.progress()["bob"], "1-2")
 }

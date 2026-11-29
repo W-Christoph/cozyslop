@@ -8,6 +8,10 @@ windows and everything in them; it only stops running. neko, the X server
 and the sound server go on, so the room stays reachable and whoever joins
 has a picture at once.
 
+It also asks (POST /restart) to restart the room: supervisord is told to shut
+down, which ends the container, and Docker starts it again (its restart
+policy). So the server needs no access to Docker for that.
+
 supervisord runs this as the desktop's user, which is all it takes to
 signal that user's programs. Every request must carry the room's neko admin
 token, which only the server and the desktop's user know: a web page open
@@ -16,6 +20,7 @@ in the room's browser reaches this port too, and must not be able to use it.
 import hmac
 import os
 import signal
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -81,11 +86,20 @@ def thaw():
     return True
 
 
+def restart():
+    # What is paused would not end by itself. Answered before supervisord
+    # ends this helper, too: it gets a second.
+    thaw()
+    subprocess.Popen(["sh", "-c", "sleep 1; exec supervisorctl -c /etc/neko/supervisord.conf shutdown"],
+                     start_new_session=True)
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 5  # a client that stops talking does not keep its thread
 
     def do_POST(self):
-        action = {"/freeze": freeze, "/thaw": thaw}.get(self.path)
+        action = {"/freeze": freeze, "/thaw": thaw, "/restart": restart}.get(self.path)
         if action is None:
             return self.answer(404, "Unknown action.")
         given = self.headers.get("Authorization", "")

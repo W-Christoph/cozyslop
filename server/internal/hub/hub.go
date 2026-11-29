@@ -28,6 +28,9 @@ type Hub struct {
 	// HibernateAfter is how long a room stays empty before the programs on
 	// its desktop are paused; 0 = never. Set before Start.
 	HibernateAfter time.Duration
+	// RoomRestart lets admins and trusted users restart a room whose desktop
+	// has the helper for it (worker/hibernate.py).
+	RoomRestart bool
 	// AniList finds the shows of the episodes played in rooms, for the
 	// watchlog; nil = none are recognised. Set before Start.
 	AniList *anilist.Client

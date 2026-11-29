@@ -3,6 +3,8 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +52,41 @@ func TestRestartDisabledAndWelcome(t *testing.T) {
 				requireEqual(t, f.r.lastRestart.IsZero(), true)
 			}
 		})
+	}
+}
+
+// Without Docker, the room's helper is asked, with the room's token.
+func TestRestartThroughHelper(t *testing.T) {
+	asked := make(chan string, 4)
+	desktop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked <- r.Method + " " + r.URL.Path + " " + r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer desktop.Close()
+	f := newFixtureWithRestart(t, store.RoomSettings{}, nil)
+	f.r.mu.Lock()
+	f.r.hibernateURL, f.r.playToken, f.r.sleep = desktop.URL, "secret", sleepAwake
+	f.r.mu.Unlock()
+	if f.r.restarter() != nil {
+		t.Fatal("restart without RoomRestart")
+	}
+	f.h.RoomRestart = true
+	user, u := f.join(f.user("plain"))
+	requireEqual(t, u.wait(t, "welcome").(welcomeMsg).Restart, true)
+	f.r.Handle(f.ctx, user, ClientMsg{Type: "restart"})
+	expectError(t, u, notAllowed)
+	admin, _ := f.join(f.flags(f.user("admin"), true, false))
+	f.r.Handle(f.ctx, admin, ClientMsg{Type: "restart"})
+	select {
+	case got := <-asked:
+		requireEqual(t, got, "POST /restart Bearer secret")
+	case <-time.After(testTimeout):
+		t.Fatal("the helper was not asked")
+	}
+	select {
+	case got := <-asked:
+		t.Fatalf("asked again: %s", got)
+	default:
 	}
 }
 

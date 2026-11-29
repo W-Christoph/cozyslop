@@ -242,6 +242,7 @@ func run(args []string, out io.Writer) error {
 	}
 	h := hub.New(db, filepath.Join(mediaDir, "chat"), rooms)
 	h.HibernateAfter = cfg.HibernateAfter
+	h.RoomRestart = cfg.RoomRestart
 	h.AniList = anilist.New()
 	h.AniList.HTTP.Transport = diag.Transport{Store: diagnostics, Target: "anilist"}
 	h.Diagnostics = diagnostics

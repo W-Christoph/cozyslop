@@ -438,10 +438,24 @@ func (r *Room) isAdmin(c *Client) bool {
 // restart it any time.
 const RestartCooldown = time.Hour
 
-// Restart restarts the room's container on behalf of a tab, if container
-// control is enabled and the tab's person may do it.
+// restarter restarts the room's container: through Docker where the server
+// controls it, otherwise by asking the room itself (worker/hibernate.py), if
+// that is enabled. nil = neither.
+func (r *Room) restarter() func(context.Context) error {
+	if r.restart != nil {
+		return r.restart
+	}
+	if r.hub.RoomRestart && r.hibernateURL != "" {
+		return func(ctx context.Context) error { return r.desktopPrograms(ctx, "restart") }
+	}
+	return nil
+}
+
+// Restart restarts the room's container on behalf of a tab, if that is
+// enabled and the tab's person may do it.
 func (r *Room) Restart(c *Client) error {
-	if r.restart == nil {
+	restart := r.restarter()
+	if restart == nil {
 		return &userError{"Restarting is not enabled on this server."}
 	}
 	r.mu.Lock()
@@ -464,7 +478,7 @@ func (r *Room) Restart(c *Client) error {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if err := r.restart(ctx); err != nil {
+		if err := restart(ctx); err != nil {
 			r.log.Error("restart room", "err", err)
 		}
 	}()

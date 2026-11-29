@@ -79,7 +79,7 @@ func (r *Room) hibernate(gen int) {
 	if stale {
 		return
 	}
-	if err := r.desktopPrograms("freeze"); err != nil {
+	if err := r.desktopPrograms(r.removed, "freeze"); err != nil {
 		// Unreachable, or a room image from before the helper.
 		r.log.Warn("hibernate", "err", err)
 		return
@@ -103,7 +103,7 @@ func (r *Room) wake() {
 		if !needed {
 			return
 		}
-		err := r.desktopPrograms("thaw")
+		err := r.desktopPrograms(r.removed, "thaw")
 		if err == nil {
 			r.mu.Lock()
 			r.sleep = sleepAwake
@@ -133,9 +133,10 @@ func (r *Room) wake() {
 }
 
 // desktopPrograms asks the helper in the room's container
-// (worker/hibernate.py) to "freeze" or "thaw" the desktop's programs.
-func (r *Room) desktopPrograms(action string) error {
-	ctx, cancel := context.WithTimeout(r.removed, 5*time.Second)
+// (worker/hibernate.py) to "freeze" or "thaw" the desktop's programs, or to
+// "restart" the room.
+func (r *Room) desktopPrograms(ctx context.Context, action string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.hibernateURL+"/"+action, nil)
 	if err != nil {

@@ -312,7 +312,7 @@ muted is listening.
 `welcome.windowTitle` is the title of the window in front on the room's
 desktop (`""` if unknown); `{"type":"window_title","title":"…"}` follows when
 it changes (see `docs/architecture.md`).
-`welcome.restart` is a boolean indicating whether container control is enabled.
+`welcome.restart` is a boolean indicating whether the room can be restarted.
 Clients send `{"type":"restart"}` to restart the room's desktop; admins are
 always allowed and trusted users are allowed once per hour per room. The
 server broadcasts `{"type":"restarting","by":"<nickname>"}` to everyone

@@ -42,6 +42,7 @@ type Config struct {
 	// How long a room stays empty before the programs on its desktop are
 	// paused; 0 = never.
 	HibernateAfter time.Duration
+	RoomRestart    bool   // rooms can be restarted from the UI, without Docker
 	WebDir         string // serve the UI from disk instead of the embedded build (dev)
 	SourceURL      string // where users can get this server's source code (AGPL)
 	MaxUploadMB    int64  // maximum chat media file size in MiB
@@ -69,6 +70,7 @@ func FromEnv() (Config, error) {
 		ImportPath:    os.Getenv("COZYCAST_IMPORT"),
 		TrustProxy:    envBool("COZYCAST_TRUST_PROXY", false),
 		Diagnostics:   envBool("COZYCAST_DIAGNOSTICS", true),
+		RoomRestart:   envBool("COZYCAST_ROOM_RESTART", false),
 		Docker:        envBool("COZYCAST_DOCKER", false),
 		DockerSocket:  env("COZYCAST_DOCKER_SOCKET", "/var/run/docker.sock"),
 		DockerProject: os.Getenv("COZYCAST_DOCKER_PROJECT"),

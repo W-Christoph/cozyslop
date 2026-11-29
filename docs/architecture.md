@@ -364,32 +364,41 @@ Admin actions that change stored state (registrations, permissions, bans, room s
 are REST endpoints; they notify the hub, which applies the change to live
 connections immediately.
 
-Room restarts are disabled by default. With `COZYCAST_DOCKER=true`, the server
-uses the Docker Engine Unix socket (`COZYCAST_DOCKER_SOCKET`, default
-`/var/run/docker.sock`). It inspects its own container using its hostname to
-find the Compose project, falling back to `COZYCAST_DOCKER_PROJECT` if that
-fails. Without either project it logs a warning and matches by service name
-only; ambiguous matches are rejected. A room's neko URL hostname is its
-Compose service name (e.g. `room-default`). Each restart looks up the running
-container again by Compose labels, then restarts it with a 10-second stop
-timeout.
+Room restarts are disabled by default. With `COZYCAST_ROOM_RESTART=true`
+(`ROOM_RESTART` in `.env`), the server asks the room's helper
+(`worker/hibernate.py`, `POST /restart`, with the room's own token): it tells
+supervisord to shut down, the container ends, and Docker starts it again
+(`restart: unless-stopped`). The server needs no access to Docker, and a
+restart can only reach that one room, also one on another computer. Whoever
+holds the remote could end their own room before, too: the desktop's user
+may talk to supervisord. It does not help when the room is so stuck that the
+helper does not answer (logged as `restart room`).
+
+A server that controls Docker (`COZYCAST_DOCKER=true`, as in
+`compose.room-on-demand.yaml`) restarts its own rooms through it instead,
+with the Docker Engine Unix socket (`COZYCAST_DOCKER_SOCKET`, default
+`/var/run/docker.sock`) or a proxy to it. It inspects its own container using
+its hostname to find the Compose project, falling back to
+`COZYCAST_DOCKER_PROJECT` if that fails. Without either project it logs a
+warning and matches by service name only; ambiguous matches are rejected. A
+room's neko URL hostname is its Compose service name (e.g. `room-default`).
+Each restart looks up the running container again by Compose labels, then
+restarts it with a 10-second stop timeout.
 
 `welcome.restart` advertises availability. Admins may restart at any time;
 trusted users may restart once per hour per room, shared across users and
 tabs. Every accepted restart, including an admin restart, starts that
 cooldown. It is held in memory and resets when the server restarts. The
 server broadcasts `restarting` with the requester's nickname before issuing
-the restart asynchronously; Docker failures are logged. Browsers reconnect
+the restart asynchronously; failures are logged. Browsers reconnect
 their desktop streams and obtain fresh neko tokens. The desktop restarts for
 everyone; Firefox restores the previous tabs from its saved session after
 both clean shutdowns and crashes, without a recovery prompt.
 
-The socket mount grants the server control over Docker on the host, even
-though this feature only invokes room container restarts. This is a security
-trade-off: a compromised server could control other containers and the host.
-Enable the commented lines in `compose.yaml` only when this access is wanted;
-the non-root server also needs the socket's group via `DOCKER_GID` (see
-`.env.example`). Leaving the option off keeps container control entirely off.
+Mounting the Docker socket itself would grant the server control over Docker
+on the host: a compromised server could control other containers and the
+host. So no compose file here does; `compose.room-on-demand.yaml` uses a
+proxy that only lists containers and starts, stops or restarts one.
 
 ## The room's memory
 

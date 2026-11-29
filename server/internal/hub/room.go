@@ -637,7 +637,7 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (*Client, error) {
 		Users:    r.usersLocked(),
 		History:  r.toChat(history),
 		Remote:   r.holderLocked(),
-		Restart:  r.restart != nil,
+		Restart:  r.restarter() != nil,
 		Desktop:  r.desktopStateLocked(),
 
 		WindowTitle: r.title,

@@ -189,7 +189,8 @@ leave an existing account's password unchanged.
 | `COZYCAST_TRUST_PROXY` | `false` | take client IP from the last entry of the last `X-Forwarded-For` header, and scheme from `X-Forwarded-Proto` |
 | `COZYCAST_IMPORT` | | archive exported from the old CozyCast, imported into an empty database ([what happens with one](docs/migration.md)) |
 | `COZYCAST_MAX_UPLOAD_MB` | `10` | maximum chat image/video size |
-| `COZYCAST_DOCKER` | `false` | opt in to restarting rooms from the UI, and to starting and stopping them under Admin > Rooms |
+| `COZYCAST_DOCKER` | `false` | opt in to controlling the server's rooms through Docker: starting and stopping them under Admin > Rooms, and restarting them |
+| `COZYCAST_ROOM_RESTART` | `false` | opt in to restarting rooms from the UI without access to Docker |
 | `COZYCAST_DOCKER_SOCKET` | `/var/run/docker.sock` | Unix socket path or `tcp://host:port` for a Docker socket proxy (plain HTTP) |
 | `COZYCAST_DOCKER_PROJECT` | | compose project name, if it cannot be detected |
 | `COZYCAST_SOURCE_URL` | this repository | source code link shown to users (AGPL) |
@@ -204,7 +205,7 @@ With `COZYCAST_TRUST_PROXY=true`, use exactly one proxy in front. It must
 append the client IP to `X-Forwarded-For`, and the server must not be reachable
 around it. Invalid forwarded IPs fall back to the peer address.
 
-Room restarts from the UI are an [opt-in Docker control feature](docs/architecture.md#room-websocket); enable the commented socket, environment and group settings in `compose.yaml`.
+Room restarts from the UI are [opt-in](docs/architecture.md#room-websocket): set `ROOM_RESTART=true` in `.env`.
 
 ## Adding a room without a restart
 

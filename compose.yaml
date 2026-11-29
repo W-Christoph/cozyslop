@@ -104,17 +104,13 @@ services:
       COZYCAST_INIT_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       # Announced to viewers of rooms on other computers.
       COZYCAST_PUBLIC_IP: ${PUBLIC_IP}
-      # Opt-in room restart control from the UI. This gives the server
-      # control over Docker on the host; only needed for UI room restarts.
-      # Uncomment this, the socket volume, and group_add below together.
-      # COZYCAST_DOCKER: "true"
+      # true = a button in the room's settings restarts it, for admins and
+      # (once an hour) trusted users. The room ends itself and Docker starts
+      # it again; the server gets no access to Docker.
+      COZYCAST_ROOM_RESTART: ${ROOM_RESTART:-false}
     volumes:
       - server-data:/data
       - ./import:/import:ro
-      # - /var/run/docker.sock:/var/run/docker.sock
-    # The server runs as a non-root user; set DOCKER_GID in .env so it can
-    # access the socket's group (see .env.example).
-    # group_add: ["${DOCKER_GID}"]
     depends_on:
       - room-default
     # The server is on every room's network; the rooms are not on each

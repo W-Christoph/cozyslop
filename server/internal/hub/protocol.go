@@ -67,7 +67,9 @@ type welcomeMsg struct {
 type WatchPlaying struct {
 	AnimeID int64  `json:"animeId"` // 0 = show not recognised
 	Title   string `json:"title"`
-	Episode int    `json:"episode"`
+	// TitleEnglish is "" if the show has none, or was not recognised.
+	TitleEnglish string `json:"titleEnglish"`
+	Episode      int    `json:"episode"`
 	// Linked: the name was linked to the show before, by hand or by a saved
 	// suggestion. Otherwise the show is AniList's match, which may be wrong.
 	Linked bool `json:"linked"`
@@ -75,15 +77,16 @@ type WatchPlaying struct {
 
 // WatchProposal suggests marking an episode watched for the ticked viewers.
 type WatchProposal struct {
-	ID       int64         `json:"id"`
-	AnimeID  int64         `json:"animeId"` // 0 = no show: one must be picked
-	Title    string        `json:"title"`
-	CoverURL string        `json:"coverUrl"`
-	Episodes *int          `json:"episodes"`
-	Episode  int           `json:"episode"`
-	File     string        `json:"file"`
-	ApplyAt  int64         `json:"applyAt"` // unix ms it is saved by itself; 0 = not without a show, or past its last episode
-	Viewers  []WatchViewer `json:"viewers"`
+	ID           int64         `json:"id"`
+	AnimeID      int64         `json:"animeId"` // 0 = no show: one must be picked
+	Title        string        `json:"title"`
+	TitleEnglish string        `json:"titleEnglish"` // "" if it has none
+	CoverURL     string        `json:"coverUrl"`
+	Episodes     *int          `json:"episodes"`
+	Episode      int           `json:"episode"`
+	File         string        `json:"file"`
+	ApplyAt      int64         `json:"applyAt"` // unix ms it is saved by itself; 0 = not without a show, or past its last episode
+	Viewers      []WatchViewer `json:"viewers"`
 }
 
 type WatchViewer struct {

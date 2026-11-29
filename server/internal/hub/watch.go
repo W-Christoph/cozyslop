@@ -134,7 +134,7 @@ func (w *watching) playing() *WatchPlaying {
 	}
 	p := &WatchPlaying{Title: w.name.Title, Episode: w.name.Episode}
 	if w.anime != nil {
-		p.AnimeID, p.Title, p.Linked = w.anime.ID, w.anime.Title, w.linked
+		p.AnimeID, p.Title, p.TitleEnglish, p.Linked = w.anime.ID, w.anime.Title, w.anime.TitleEnglish, w.linked
 	}
 	return p
 }
@@ -223,10 +223,10 @@ func (w *watching) proposal() *proposal {
 func (p *proposal) setAnime(a *store.Anime, title string) {
 	p.anime = a
 	if a == nil {
-		p.AnimeID, p.Title, p.CoverURL, p.Episodes = 0, title, "", nil
+		p.AnimeID, p.Title, p.TitleEnglish, p.CoverURL, p.Episodes = 0, title, "", "", nil
 		return
 	}
-	p.AnimeID, p.Title, p.CoverURL, p.Episodes = a.ID, a.Title, a.CoverURL, a.Episodes
+	p.AnimeID, p.Title, p.TitleEnglish, p.CoverURL, p.Episodes = a.ID, a.Title, a.TitleEnglish, a.CoverURL, a.Episodes
 }
 
 // countEarlierLocked notes for each viewer how many episodes of the show

@@ -8,6 +8,7 @@ import { modeNames } from './FollowSelect'
 import { WatchListLine, type ListActions } from './WatchListLine'
 import { dayName } from './WatchHistory'
 import { matches, myList } from './list'
+import { otherTitle, titleOf } from './titles'
 import styles from './WatchResults.module.css'
 
 type Props = ListActions & {
@@ -40,7 +41,7 @@ export function ResultsView({ text, log, people, self, here, busy, heading: Head
   const name = new Map(people.map((p) => [p.username, p.nickname]))
   const about = (a: WatchAnime) => {
     const watching = log.follows.filter((f) => f.animeId === a.id && f.username !== self && f.mode === 'following').map((f) => name.get(f.username) ?? f.username)
-    return [a.titleEnglish !== a.title && a.titleEnglish, a.year, a.episodes && `${a.episodes} episodes`,
+    return [otherTitle(a), a.year, a.episodes && `${a.episodes} episodes`,
       watching.length > 0 && `${watching.join(', ')} ${watching.length === 1 ? 'is' : 'are'} watching this`].filter(Boolean).join(' · ')
   }
   return <>
@@ -62,10 +63,10 @@ export function ResultsView({ text, log, people, self, here, busy, heading: Head
           {others.map((a) => (
             <li key={a.id} class={styles.item}>
               <Cover anime={a} size={60} />
-              <div class={styles.body}><span class={styles.title}>{a.title}</span><span class={styles.meta}>{about(a)}</span></div>
+              <div class={styles.body}><span class={styles.title}>{titleOf(a)}</span><span class={styles.meta}>{about(a)}</span></div>
               <div class={styles.acts}>
-                <Button size="sm" icon="plus" variant="primary" disabled={busy} aria-label={`Want to watch ${a.title}`} onClick={() => onAdd(a, 'planned')}>Want to watch</Button>
-                <Button size="sm" variant="ghost" disabled={busy} aria-label={`Watching ${a.title}`} onClick={() => onAdd(a, 'following')}>Watching</Button>
+                <Button size="sm" icon="plus" variant="primary" disabled={busy} aria-label={`Want to watch ${titleOf(a)}`} onClick={() => onAdd(a, 'planned')}>Want to watch</Button>
+                <Button size="sm" variant="ghost" disabled={busy} aria-label={`Watching ${titleOf(a)}`} onClick={() => onAdd(a, 'following')}>Watching</Button>
               </div>
             </li>
           ))}

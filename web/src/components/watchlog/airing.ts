@@ -27,7 +27,7 @@ export function airsOn(at: number, now = Date.now()) {
 }
 
 // Where someone is in a show, as a line: "Up to ep 15", and at its end "Up
-// to date · Ep 13 airs Sat 14:00" or "Finished · eps 1–14 not marked".
+// to date" or "Finished · eps 1–14 not marked".
 export function standing(anime: WatchAnime, watched: readonly WatchRange[], now = Date.now()) {
   if (watched.length === 0) return 'Not started'
   if (finished(watched, anime.episodes)) {
@@ -36,8 +36,7 @@ export function standing(anime: WatchAnime, watched: readonly WatchRange[], now 
     return gaps.length === 0 ? 'Finished' : `Finished · ${one ? 'ep' : 'eps'} ${gaps.map(rangeText).join(', ')} not marked`
   }
   const next = nextEpisode(watched)
-  if (aired(anime, next, now)) return `Up to ep ${lastEpisode(watched)}`
-  return next === anime.nextEpisode && anime.nextAiringAt !== null ? `Up to date · Ep ${next} airs ${airsOn(anime.nextAiringAt, now)}` : 'Up to date'
+  return aired(anime, next, now) ? `Up to ep ${lastEpisode(watched)}` : 'Up to date'
 }
 
 // The page of episode n where the show is watched; "" if nobody knows. A

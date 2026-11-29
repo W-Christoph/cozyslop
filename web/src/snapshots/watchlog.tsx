@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { watchlog, type Me, type WatchAnime, type WatchEntry, type WatchMode, type WatchRange, type Watchlog, type WatchWith } from '../api'
-import { me } from '../app/state'
+import { me, serverSettings } from '../app/state'
 import type { WatchMine, WatchPlaying, WatchProposal, WatchViewer } from '../room/protocol'
 import { RoomContext } from '../components/room/RoomContext'
 import { WatchPanel } from '../components/room/WatchPanel'
@@ -9,6 +9,7 @@ import type { ListActions } from '../components/watchlog/WatchListLine'
 import { ShowDialog } from '../components/watchlog/ShowDialog'
 import { HistoryDays } from '../components/watchlog/WatchHistory'
 import { ResultsView } from '../components/watchlog/WatchResults'
+import { AnimeSection } from '../components/settings/AnimeSection'
 import { fakeRoom, Variants, type Scene } from './scene'
 import styles from './Snapshots.module.css'
 
@@ -65,12 +66,12 @@ function entry(log: Watchlog, anime: WatchAnime, rows: Record<string, Row>, comp
 }
 const log: Watchlog = { anime: [], people, progress: [], follows: [], with: [], aliases: [] }
 const site = (name: string) => ({ watchUrl: `https://site.example/${name}-episode-{ep}` })
-entry(log, show(1, 'Sousou no Frieren', { episodes: 28, ...site('frieren') }), { me: ['following', [[1, 8]]], mika: ['following', [[1, 8]]] }, { mika: 'auto' })
+entry(log, show(1, 'Sousou no Frieren', { titleEnglish: 'Frieren: Beyond Journey’s End', episodes: 28, ...site('frieren') }), { me: ['following', [[1, 8]]], mika: ['following', [[1, 8]]] }, { mika: 'auto' })
 entry(log, show(2, 'Spy x Family', { episodes: 25, ...site('spy') }), { me: ['following', [[1, 5]], 2], mika: ['following', [[1, 5]], 2], tobi: ['new', [[5, 5]], 2] }, { mika: 'auto', tobi: 'joined' })
 entry(log, show(3, 'One Piece', site('one-piece')), { me: ['following', [[1, 1100]], 4] })
-entry(log, show(4, 'Kusuriya no Hitorigoto', { episodes: 24, pageUrl: 'https://stream.example/watch/GX9Q2', pageEpisode: 3 }), { me: ['following', [[1, 3]], 5], tobi: ['following', [[1, 14]]] })
+entry(log, show(4, 'Kusuriya no Hitorigoto', { titleEnglish: 'The Apothecary Diaries', episodes: 24, pageUrl: 'https://stream.example/watch/GX9Q2', pageEpisode: 3 }), { me: ['following', [[1, 3]], 5], tobi: ['following', [[1, 14]]] })
 entry(log, show(5, 'Dandadan', { episodes: 12, ...site('dandadan') }), { me: ['following', [[1, 7]], 3], tobi: ['following', [[1, 5]], 6] }, { tobi: 'auto' })
-entry(log, show(6, 'Kaiju No. 8', { nextEpisode: 5, nextAiringAt: now / 1000 + 2 * day, ...site('kaiju') }), { me: ['following', [[1, 4]], 6] })
+entry(log, show(6, 'Kaiju No. 8', { nextEpisode: 5, nextAiringAt: now / 1000 + 2 * day, ...site('kaiju') }), { me: ['following', [[1, 4]], 6], mika: ['following', [[1, 4]], 6] }, { mika: 'auto' })
 entry(log, show(7, 'Vinland Saga', { episodes: 24 }), { me: ['planned', [], 9], mika: ['planned', []] })
 entry(log, show(8, 'Pluto', { episodes: 8, ...site('pluto') }), { me: ['planned', [], 8] })
 entry(log, show(9, 'Sakamoto Days', { episodes: 22 }), { me: ['new', [[1, 1]]] })
@@ -79,14 +80,24 @@ entry(log, show(11, 'Vivy', { episodes: 13 }), { me: ['following', [[9, 13]], 40
 entry(log, show(12, 'Bleach', { episodes: 366 }), { me: ['following', [[1, 20]], 90] })
 entry(log, show(13, 'Naruto', { episodes: 220 }), { me: ['dropped', [[1, 3]], 90] })
 entry(log, show(14, 'Dungeon no Naka no Hito', { episodes: 12 }), { tobi: ['following', [[1, 2]]] })
+// Just added, and to be watched with someone who has it nowhere yet.
+entry(log, show(15, 'Chi.', { titleEnglish: 'Orb: On the Movements of the Earth', episodes: 25 }), { me: ['following', [], 1] }, { tobi: 'yes' })
+entry(log, show(16, 'Mushishi', { episodes: 26, ...site('mushishi') }), { me: ['following', [[1, 7]], 12], mika: ['following', [[1, 5]], 12], tobi: ['following', [[1, 7]], 12] }, { mika: 'auto', tobi: 'auto' })
 const actions: ListActions = { onShow: () => {}, onEpisodes: () => {}, onMode: () => {}, onWith: () => {}, onLock: () => {}, onRemove: () => {}, onPlay: () => {} }
 
 // My list, with a show's menu or a section that is put away opened.
-function List({ here, click }: { here: string[]; click?: string }) {
+function List({ here, click, log: shown = log }: { here: string[]; click?: string; log?: Watchlog }) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (click) box.current?.querySelector<HTMLElement>(click)?.click() }, [])
-  return <div ref={box}><WatchList log={log} people={people} self="me" here={new Set(here)} {...actions} /></div>
+  return <div ref={box}><WatchList log={shown} people={shown.people} self="me" here={new Set(here)} {...actions} /></div>
 }
+
+// With ten others: a show watched with two of them, and one with most.
+const many = [...people, ...['Johanna', 'Alex', 'xXDragonSlayerXx', 'Ben', 'Lu', 'Katharina M.', 'Sam', 'Noah'].map((nickname, i) => ({ username: `p${i}`, nickname, nameColor: '#9df', avatarUrl: '' }))]
+const manyLog: Watchlog = { ...log, people: many, anime: [], progress: [], follows: [], with: [] }
+const others = (seen: (i: number) => number) => Object.fromEntries(many.slice(1).map((p, i): [string, [WatchMode, WatchRange[]]] => [p.username, ['following', [[1, seen(i)]]]]))
+entry(manyLog, show(1, 'Sousou no Frieren', { titleEnglish: 'Frieren: Beyond Journey’s End', episodes: 28, ...site('frieren') }), { me: ['following', [[1, 8]]], ...others((i) => (i < 2 ? 8 : 3)) }, { mika: 'auto', tobi: 'auto' })
+entry(manyLog, show(2, 'Spy x Family', { episodes: 25, ...site('spy') }), { me: ['following', [[1, 5]]], ...others((i) => 4 + (i % 4)) }, Object.fromEntries(many.slice(1, 9).map((p): [string, 'auto'] => [p.username, 'auto'])))
 
 const entries: WatchEntry[] = [
   { animeId: 1, from: 8, to: 8, count: 1, watchedAt: now / 1000 - 3600, inRoom: true, with: ['mika'] },
@@ -98,6 +109,7 @@ const entries: WatchEntry[] = [
 
 // For the sheet, which asks the server itself.
 me.value = { username: 'me', nickname: 'Me' } as Me
+serverSettings.value = { ...serverSettings.value, watchlog: true }
 Object.assign(watchlog, { get: async () => log })
 
 export const watchlogScenes: Scene[] = [
@@ -153,10 +165,13 @@ export const watchlogScenes: Scene[] = [
   ...[
     { name: 'my-list-room', about: 'Your list in a room with Mika. Tobi joined for one episode of Spy x Family.', here: ['mika'], width: 900 },
     { name: 'my-list-alone', about: 'Your list, with nobody else here.', here: [], width: 900 },
-    { name: 'my-list-menu', about: 'A show’s menu: who you watch it with, and how it is on your list.', here: ['mika'], width: 900, click: 'button[aria-label="More about Sousou no Frieren"]' },
+    { name: 'my-list-menu', about: 'A show’s menu: who you watch it with, and how it is on your list.', here: ['mika'], width: 900, click: 'button[aria-label="More about Frieren: Beyond Journey’s End"]' },
+    { name: 'my-list-many', about: 'A show’s menu, with ten others: watched with two of them.', here: ['mika', 'p0'], width: 900, log: manyLog, click: 'button[aria-label="More about Frieren: Beyond Journey’s End"]' },
+    { name: 'my-list-many-phone', about: 'The same on a phone.', here: ['mika', 'p0'], width: 390, log: manyLog, click: 'button[aria-label="More about Frieren: Beyond Journey’s End"]' },
     { name: 'my-list-finished', about: 'What is put away, opened: the second to last button.', here: [], width: 900, click: 'button[aria-expanded="false"]:nth-last-child(2):not([aria-label])' },
     { name: 'my-list-phone', about: 'Your list on a phone.', here: ['mika'], width: 390, click: 'button[aria-label="More about One Piece"]' },
-  ].map(({ name, about, here, width, click }): Scene => ({ name, about, width, surface: 'page', render: () => <List here={here} click={click} /> })),
+    { name: 'my-list-wide', about: 'Your list on its page.', here: ['mika'], width: 1180 },
+  ].map(({ name, about, here, width, click, log }: { name: string; about: string; here: string[]; width: number; click?: string; log?: Watchlog }): Scene => ({ name, about, width, surface: 'page', render: () => <List here={here} click={click} log={log} /> })),
   {
     name: 'watch-history', about: 'What you watched, by day.', width: 900, surface: 'page',
     render: () => <HistoryDays entries={entries} anime={log.anime} people={people} onShow={() => {}} onUndo={() => {}} onMore={() => {}} />,
@@ -168,17 +183,21 @@ export const watchlogScenes: Scene[] = [
         found={[{ ...show(20, 'Dungeon ni Deai wo Motomeru no wa Machigatteiru Darou ka', { episodes: 13 }), titleEnglish: 'Is It Wrong to Try to Pick Up Girls in a Dungeon?', year: 2015 }]} />
     ),
   },
+  { name: 'settings-anime', about: 'Settings, Anime.', width: 760, surface: 'page', render: () => <AnimeSection /> },
   ...[
     { name: 'show-window', about: 'A show’s window, where it is watched learned from the room’s Firefox: the address can be changed here.', address: 'https://site.example/sousou-no-frieren-episode-{ep}' },
     { name: 'show-window-no-address', about: 'A show’s window before anyone watched it in Firefox: an episode’s page is pasted here.', address: '' },
+    { name: 'show-window-admin', about: 'A show’s window for an admin: everyone’s progress to change, names to unlink, the show to remove.', address: 'https://site.example/sousou-no-frieren-episode-{ep}', admin: true },
+    { name: 'show-window-alone', about: 'A show’s window with only you on it.', address: 'https://site.example/sousou-no-frieren-episode-{ep}', alone: true },
+    { name: 'show-window-phone', about: 'A show’s window on a phone, for an admin.', address: 'https://site.example/sousou-no-frieren-episode-{ep}', admin: true, width: 390 },
     { name: 'show-window-page', about: 'A show’s window for a site whose addresses do not say the episode: only the latest episode’s page, to open again.', address: '', page: 'https://stream.example/watch/G4VUQ1/the-journeys-end' },
-  ].map(({ name, about, address, page }): Scene => ({
-    name, about, width: 900, surface: 'page', window: { height: 1150 },
+  ].map(({ name, about, address, page, admin = false, alone = false, width = 900 }): Scene => ({
+    name, about, width, surface: 'page', window: { height: 1150 },
     render: () => (
-      <ShowDialog self="me" playing={false} busy={false} mayRemove={false} mayChange={(u) => u === 'me'}
+      <ShowDialog self="me" playing={false} busy={false} mayRemove={admin} mayChange={(u) => admin || u === 'me'} onUnlink={admin ? () => {} : undefined}
         anime={show(2, 'Sousou no Frieren', { titleEnglish: 'Frieren: Beyond Journey’s End', nextEpisode: 10, nextAiringAt: now / 1000 + 86400 * 3 + 3600 * 4, watchUrl: address, pageUrl: page ?? '', pageEpisode: page ? 9 : 0 })}
-        people={people} watchedOf={(u) => (u === 'me' ? [[1, 8]] : [[1, 9]])} modeOf={() => 'following'}
-        names={address ? ['sousou no frieren'] : []} onEpisodes={() => {}} onSet={() => {}} onFollow={() => {}}
+        people={alone ? people.filter((p) => p.username === 'me') : people} watchedOf={(u) => (u === 'me' ? [[1, 8]] : [[1, 9]])} modeOf={() => 'following'}
+        names={admin ? ['sousou no frieren', 'frieren beyond journeys end', '[SubsPlease] Sousou no Frieren'] : address ? ['sousou no frieren'] : []} onEpisodes={() => {}} onSet={() => {}} onFollow={() => {}}
         onAddress={async () => {}} onPlay={() => {}} onRefresh={() => {}} onRemove={() => {}} onClose={() => {}} />
     ),
   })),

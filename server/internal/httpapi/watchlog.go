@@ -392,7 +392,7 @@ func (s *Server) setProgress(w http.ResponseWriter, r *http.Request) {
 
 // setFollow says how a show is on someone's list: your own, or anyone's as
 // an admin. The others wait for who is following; not for who watches along
-// casually, has paused or has dropped it. What they watched stays.
+// casually or has dropped it. What they watched stays.
 func (s *Server) setFollow(w http.ResponseWriter, r *http.Request) {
 	u := s.watchlogUser(w, r)
 	if u == nil {
@@ -405,9 +405,9 @@ func (s *Server) setFollow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Mode {
-	case store.FollowPlanned, store.FollowFollowing, store.FollowCasual, store.FollowHold, store.FollowDropped:
+	case store.FollowPlanned, store.FollowFollowing, store.FollowCasual, store.FollowDropped:
 	default:
-		writeError(w, http.StatusBadRequest, "The mode is planned, following, casual, hold or dropped.")
+		writeError(w, http.StatusBadRequest, "The mode is planned, following, casual or dropped.")
 		return
 	}
 	target := u

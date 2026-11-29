@@ -9,17 +9,19 @@ import { Icon } from '../ui/Icon'
 import { Notice } from '../ui/Notice'
 import { Cover } from './AnimeSearch'
 import { aired, airsIn, airsOn, latestPage, standing } from './airing'
+import { CoverModal } from './CoverModal'
 import { EpisodeBar } from './EpisodeBar'
 import { FollowSelect, modeNames } from './FollowSelect'
 import { countEpisodes, finished, nextEpisode } from './episodes'
+import { otherTitle, titleOf } from './titles'
 import styles from './ShowDialog.module.css'
 
 // One show with everything to do about it: who has watched how far, with
 // the next episode to tick and how they follow it for each person one may
 // change;
-// when its next episode airs, where it is watched, with its latest episode
-// to open there (as the list opens the next); and the show itself, to
-// bring up to date from AniList or, for admins, remove for everyone.
+// when its next episode airs, its latest episode to open (as the list opens
+// the next) and where it is watched; and, under the cover, the show itself,
+// to bring up to date from AniList or, for admins, remove for everyone.
 export function ShowDialog({ anime, people, self, playing, busy, watchedOf, modeOf, mayChange, mayRemove, names, links, onUnlink, onEpisodes, onSet, onFollow, onAddress, onPlay, onRefresh, onRemove, onClose }: {
   anime: WatchAnime
   people: WatchPerson[] // me, and everyone who has it on their list
@@ -50,6 +52,7 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
     onSet(username, episode)
   }
   const [address, setAddress] = useState(anime.watchUrl ?? '')
+  const [enlarged, setEnlarged] = useState(false)
   const [saving, setSaving] = useState(false)
   const [addressError, setAddressError] = useState('')
   // Learned in a room meanwhile, or saved as the server writes it.
@@ -70,87 +73,96 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
   const latest = onPlay || links ? latestPage(anime) : null
   const site = latest ? hostOf(latest.address) : ''
   return (
-    <Modal title={anime.title} size="md" onClose={onClose}>
-      <div class={styles.head}>
-        <Cover anime={anime} size={96} />
-        <div class={styles.about}>
-          {anime.titleEnglish && anime.titleEnglish.toLowerCase() !== anime.title.toLowerCase() && <strong class={styles.title}>{anime.titleEnglish}</strong>}
-          <span class={styles.length}>
-            {anime.episodes !== null ? `${anime.episodes} episode${anime.episodes === 1 ? '' : 's'}` : 'Length not known yet (still airing)'}
-            {playing && <Badge tone="accent" icon="play">Watching now</Badge>}
-          </span>
-          {airs && (
-            <span class={styles.length}>
-              <Icon name="bell" size={14} />
-              {airs.at * 1000 > Date.now() ? <span>Episode {airs.episode} airs {airsOn(airs.at)} · {airsIn(airs.at)}</span> : <span>Episode {airs.episode} is out</span>}
-            </span>
-          )}
+    <Modal title={titleOf(anime)} size="lg" onClose={onClose}>
+      <div class={`${styles.layout} ${people.length === 1 ? styles.alone : ''}`}>
+        <div class={styles.side}>
+          {anime.coverUrl
+            ? <button type="button" class={styles.cover} title="Enlarge the cover" aria-label="Enlarge the cover" onClick={() => setEnlarged(true)}><Cover anime={anime} size={300} large class={styles.coverImage} /></button>
+            : <span class={styles.cover}><Cover anime={anime} size={300} class={styles.coverImage} /></span>}
+          <div class={styles.manage}>
+            <ButtonLink size="sm" variant="ghost" icon="link" href={`https://anilist.co/anime/${anime.id}`} target="_blank" rel="noreferrer noopener">Open on AniList</ButtonLink>
+            <Button size="sm" variant="ghost" icon="refresh" disabled={busy} title="Fetch the title, cover and number of episodes again" onClick={onRefresh}>{busy ? 'Updating…' : 'Update from AniList'}</Button>
+            {mayRemove && <Button size="sm" variant="danger-ghost" icon="trash" onClick={onRemove}>Remove for everyone</Button>}
+          </div>
         </div>
-      </div>
-      <h3 class={styles.label}>Who has watched what</h3>
-      <ul class={styles.people}>
-        {people.map((p) => {
-          const watched = watchedOf(p.username), count = countEpisodes(watched), next = nextEpisode(watched)
-          const done = finished(watched, anime.episodes), mode = modeOf(p.username), dropped = mode === 'dropped', editable = mayChange(p.username)
-          const me = p.username === self
-          return (
-            <li key={p.username} class={`${styles.person} ${dropped && !done ? styles.dropped : ''}`}>
-              <Avatar src={p.avatarUrl} size={28} />
-              <div class={styles.progress}>
-                <span class={styles.name}>
-                  <span style={{ color: p.nameColor }}>{me ? 'You' : p.nickname}</span>
-                  {done ? <Badge tone="success" icon="check">Finished</Badge> : !editable && mode !== null && mode !== 'following' ? <Badge>{modeNames[mode]}</Badge> : null}
-                  {/* At the line's end, so that its changing label moves nothing. */}
-                  {editable && !done && <span class={styles.drop}><FollowSelect mode={mode} who={me ? 'you' : p.nickname} onChange={(m) => onFollow(p.username, m)} /></span>}
+        <div class={styles.main}>
+          <div class={styles.about}>
+            {otherTitle(anime) && <span class={styles.other}>{otherTitle(anime)}</span>}
+            <span class={styles.facts}>
+              <span>{anime.episodes !== null ? `${anime.episodes} episode${anime.episodes === 1 ? '' : 's'}` : 'Length not known yet (still airing)'}</span>
+              {airs && (
+                <span class={styles.airs}>
+                  <Icon name="bell" size={14} />
+                  {airs.at * 1000 > Date.now() ? <span>Episode {airs.episode} airs {airsOn(airs.at)} · {airsIn(airs.at)}</span> : <span>Episode {airs.episode} is out</span>}
                 </span>
-                <EpisodeBar watched={watched} episodes={anime.episodes} />
-                <span class={styles.count}>{standing(anime, watched)}{count > 0 && ` · ${count}${anime.episodes !== null ? ` / ${anime.episodes}` : ''} watched`}</span>
-              </div>
-              <div class={styles.actions}>
-                {editable && !done && aired(anime, next) && <Button size="sm" icon="check" class={styles.watched} title={`Mark episode ${next} as watched for ${me ? 'you' : p.nickname}`} aria-label={`Mark ep ${next}: as watched for ${me ? 'you' : p.nickname}`} onClick={() => tick(p.username, next)}>Mark ep {next}</Button>}
-                <Button size="sm" variant="ghost" title="Tick and untick single episodes" onClick={() => onEpisodes(p)}>{editable ? 'Episodes…' : 'Episodes'}</Button>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-      {names.length > 0 && <>
-        <h3 class={styles.label}>Recognised as</h3>
-        <p class={styles.note}>A file or page that plays under one of these names counts as this show.</p>
-        <ul class={styles.names}>
-          {names.map((name) => (
-            <li key={name} class={styles.linked}>
-              <span class={styles.linkedName}>{name}</span>
-              {onUnlink && <Button size="sm" variant="ghost" title="Forget this name: what plays under it is matched anew" aria-label={`Unlink ${name}`} onClick={() => onUnlink(name)}>Unlink</Button>}
-            </li>
-          ))}
-        </ul>
-      </>}
-      <h3 class={styles.label}>Where to watch</h3>
-      {latest && (
-        <div class={styles.latest}>
-          <span class={styles.latestText}>Episode {latest.episode} on <span class={styles.site} title={latest.address}>{site}</span></span>
-          {onPlay
-            ? <Button size="sm" icon="play" title={`Open episode ${latest.episode} in the room’s Firefox, for everyone here`} onClick={() => onPlay(latest.episode)}>Open ep {latest.episode}</Button>
-            : <ButtonLink size="sm" icon="play" title={latest.address} href={latest.address} target="_blank" rel="noreferrer noopener">Open ep {latest.episode}</ButtonLink>}
+              )}
+              {playing && <Badge tone="accent" icon="play">Watching now</Badge>}
+            </span>
+            {latest && (
+              <span class={styles.latest}>
+                {onPlay
+                  ? <Button size="sm" icon="play" title={`Open episode ${latest.episode} in the room’s Firefox, for everyone here`} onClick={() => onPlay(latest.episode)}>Open ep {latest.episode}</Button>
+                  : <ButtonLink size="sm" icon="play" title={latest.address} href={latest.address} target="_blank" rel="noreferrer noopener">Open ep {latest.episode}</ButtonLink>}
+                <span class={styles.site} title={latest.address}>on {site}</span>
+              </span>
+            )}
+          </div>
+          <div class={styles.watchers}>
+            <h3 class={styles.label}>Who has watched what</h3>
+            <ul class={styles.people}>
+              {people.map((p) => {
+                const watched = watchedOf(p.username), count = countEpisodes(watched), next = nextEpisode(watched)
+                const done = finished(watched, anime.episodes), mode = modeOf(p.username), dropped = mode === 'dropped', editable = mayChange(p.username)
+                const me = p.username === self
+                return (
+                  <li key={p.username} class={`${styles.person} ${dropped && !done ? styles.dropped : ''}`}>
+                    <Avatar src={p.avatarUrl} size={32} />
+                    <div class={styles.who}>
+                      <span class={styles.name}>
+                        <span style={{ color: p.nameColor }}>{me ? 'You' : p.nickname}</span>
+                        {done ? <Badge tone="success" icon="check">Finished</Badge> : !editable && mode !== null && mode !== 'following' ? <Badge>{modeNames[mode]}</Badge> : null}
+                        {editable && !done && <FollowSelect mode={mode} who={me ? 'you' : p.nickname} onChange={(m) => onFollow(p.username, m)} />}
+                      </span>
+                      <span class={styles.count}>{standing(anime, watched)}{count > 0 && ` · ${count}${anime.episodes !== null ? ` / ${anime.episodes}` : ''} watched`}</span>
+                    </div>
+                    <div class={styles.actions}>
+                      {editable && !done && aired(anime, next) && <Button size="sm" icon="check" class={styles.watched} title={`Mark episode ${next} as watched for ${me ? 'you' : p.nickname}`} aria-label={`Mark ep ${next}: as watched for ${me ? 'you' : p.nickname}`} onClick={() => tick(p.username, next)}>Mark ep {next}</Button>}
+                      <Button size="sm" variant="ghost" title={editable ? 'Tick and untick single episodes' : 'See which episodes'} onClick={() => onEpisodes(p)}>Episodes</Button>
+                    </div>
+                    <EpisodeBar watched={watched} episodes={anime.episodes} class={styles.bar} />
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
         </div>
-      )}
-      <form class={styles.address} onSubmit={(e) => { void saveAddress(e) }}>
-        <Input type="url" value={address} placeholder="https://…/show-episode-{ep}" aria-label="Address of an episode’s page"
-          onInput={(e) => setAddress(e.currentTarget.value)} />
-        <Button size="sm" type="submit" disabled={saving || address.trim() === (anime.watchUrl ?? '')}>{saving ? 'Saving…' : 'Save'}</Button>
-      </form>
-      {addressError && <Notice tone="error" compact class={styles.addressError}>{addressError}</Notice>}
-      <p class={styles.note}>
-        The page of any episode, or one with <code>{'{ep}'}</code> where the number goes. It is learned by itself when an episode plays in a room’s Firefox;
-        your list then opens the next episode there. Where a site’s addresses don’t say the episode, only the page of the latest one played is known.
-      </p>
-      <h3 class={styles.label}>Manage the show</h3>
-      <div class={styles.manage}>
-        <ButtonLink size="sm" icon="link" href={`https://anilist.co/anime/${anime.id}`} target="_blank" rel="noreferrer noopener">Open on AniList</ButtonLink>
-        <Button size="sm" icon="refresh" disabled={busy} title="Fetch the title, cover and number of episodes again" onClick={onRefresh}>{busy ? 'Updating…' : 'Update from AniList'}</Button>
-        {mayRemove && <Button size="sm" variant="danger-outline" icon="trash" class={styles.remove} onClick={onRemove}>Remove for everyone</Button>}
+        <div class={styles.where}>
+          <h3 class={styles.label}>Where to watch</h3>
+          <form class={styles.address} onSubmit={(e) => { void saveAddress(e) }}>
+            <Input type="url" value={address} placeholder="https://…/show-episode-{ep}" aria-label="Address of an episode’s page"
+              onInput={(e) => setAddress(e.currentTarget.value)} />
+            <Button type="submit" disabled={saving || address.trim() === (anime.watchUrl ?? '')}>{saving ? 'Saving…' : 'Save'}</Button>
+          </form>
+          {addressError && <Notice tone="error" compact class={styles.addressError}>{addressError}</Notice>}
+          <p class={styles.note}>
+            {!anime.watchUrl && anime.pageUrl
+              ? 'This site’s addresses don’t say the episode, so only the page of the latest one played is known.'
+              : <>The page of any episode, or one with <code>{'{ep}'}</code> for the number. Playing one in a room’s Firefox fills it in.</>}
+          </p>
+          {names.length > 0 && <div class={styles.recognised}>
+            <h4 class={styles.subLabel} title="A file or page that plays under one of these names counts as this show.">Recognised as</h4>
+            <ul class={styles.names}>
+              {names.map((name) => (
+                <li key={name} class={styles.linked}>
+                  <span class={styles.linkedName}>{name}</span>
+                  {onUnlink && <button type="button" class={styles.unlink} title="Unlink: forget this name, what plays under it is matched anew" aria-label={`Unlink ${name}`} onClick={() => onUnlink(name)}><Icon name="x" size={14} /></button>}
+                </li>
+              ))}
+            </ul>
+          </div>}
+        </div>
       </div>
+      {enlarged && <CoverModal anime={anime} onClose={() => setEnlarged(false)} />}
     </Modal>
   )
 }

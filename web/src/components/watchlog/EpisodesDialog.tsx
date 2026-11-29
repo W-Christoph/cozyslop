@@ -7,6 +7,7 @@ import { Cover } from './AnimeSearch'
 import { EpisodeBar } from './EpisodeBar'
 import { FollowSelect, followAbout, modeNames } from './FollowSelect'
 import { countEpisodes, hasEpisode, lastEpisode, rangeText, skipped } from './episodes'
+import { titleOf } from './titles'
 import styles from './EpisodesDialog.module.css'
 
 const MORE = 24 // episodes offered at a time while a show's length is unknown
@@ -36,7 +37,7 @@ export function EpisodesDialog({ anime, person, self, watched, editable, mode, o
       <div class={styles.head}>
         <Cover anime={anime} size={64} />
         <div class={styles.about}>
-          <strong class={styles.show}>{anime.title}</strong>
+          <strong class={styles.show}>{titleOf(anime)}</strong>
           <span class={styles.person}><Avatar src={person.avatarUrl} size={18} /><span style={{ color: person.nameColor }}>{person.nickname}</span></span>
         </div>
         <div class={styles.count}>

@@ -63,6 +63,7 @@ export type DesktopState = 'online' | 'offline'
 export interface WatchPlaying {
   animeId: number // 0: the show was not recognised
   title: string
+  titleEnglish?: string // "" if it has none
   episode: number
   linked: boolean // its name was linked to the show before; otherwise the show is AniList's guess
 }
@@ -90,6 +91,7 @@ export interface WatchProposal {
   id: number
   animeId: number // 0: no show; one must be picked before saving
   title: string
+  titleEnglish?: string // "" if it has none
   coverUrl: string
   episodes: number | null
   episode: number

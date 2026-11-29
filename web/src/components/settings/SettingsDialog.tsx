@@ -7,6 +7,7 @@ import { Avatar } from '../ui/Avatar'
 import { Notice } from '../ui/Notice'
 import { SettingsWindow, type NavGroup } from '../ui/SettingsLayout'
 import { AccountSection } from './AccountSection'
+import { AnimeSection } from './AnimeSection'
 import { AppearanceSection } from './AppearanceSection'
 import { ChatSection } from './ChatSection'
 import { NotificationsSection } from './NotificationsSection'
@@ -41,6 +42,7 @@ export function SettingsDialog({ onClose }: { onClose?: () => void }) {
         { id: 'appearance', label: 'Appearance', icon: 'palette' },
         { id: 'chat', label: 'Chat', icon: 'message' },
         { id: 'room', label: 'Room', icon: 'monitor' },
+        { id: 'anime', label: 'Anime', icon: 'film' },
         { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard' },
         { id: 'notifications', label: 'Notifications', icon: 'bell' },
       ],
@@ -80,6 +82,7 @@ export function SettingsDialog({ onClose }: { onClose?: () => void }) {
         {section === 'appearance' && <AppearanceSection />}
         {section === 'chat' && <ChatSection />}
         {section === 'room' && <RoomSection room={room} />}
+        {section === 'anime' && <AnimeSection />}
         {section === 'shortcuts' && <ShortcutsSection />}
         {section === 'notifications' && <NotificationsSection />}
       </SettingsWindow>

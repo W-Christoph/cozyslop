@@ -5,6 +5,7 @@ import { Notice } from '../ui/Notice'
 import { Spinner } from '../ui/Spinner'
 import { Cover } from './AnimeSearch'
 import { rangeText } from './episodes'
+import { titleOf } from './titles'
 import styles from './WatchHistory.module.css'
 
 // "Today", "Yesterday", "Saturday" of the last week, or the date.
@@ -84,12 +85,12 @@ export function HistoryDays({ entries, anime, people, heading: Heading = 'h2', o
               <li key={`${e.animeId} ${e.watchedAt} ${e.from} ${e.inRoom}`} class={styles.item}>
                 <Cover anime={a} size={44} />
                 <div class={styles.body}>
-                  <button type="button" class={styles.title} title="Show details" onClick={() => onShow(a)}>{a.title}</button>
+                  <button type="button" class={styles.title} title="Show details" onClick={() => onShow(a)}>{titleOf(a)}</button>
                   <span class={styles.meta}><b>{entryText(e)}</b>{along && <span>with {along}</span>}{!e.inRoom && <span>ticked by hand</span>}</span>
                 </div>
                 <span class={styles.time}>{new Date(e.watchedAt * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
                 {e.count === e.to - e.from + 1
-                  ? <Button size="sm" variant={sure === e ? 'danger' : 'ghost'} title="Not watched after all" aria-label={`Undo ${entryText(e)} of ${a.title}${sure === e ? ', really' : ''}`}
+                  ? <Button size="sm" variant={sure === e ? 'danger' : 'ghost'} title="Not watched after all" aria-label={`Undo ${entryText(e)} of ${titleOf(a)}${sure === e ? ', really' : ''}`}
                     onClick={() => (e.count > 3 && sure !== e ? setSure(e) : onUndo(e))}>{sure === e ? `Really undo ${e.count}?` : 'Undo'}</Button>
                   : <span />}
               </li>

@@ -42,6 +42,7 @@ export interface Preferences {
   chatViewOnPause: boolean // chat takes the stream's place while it is paused
   streamPreview: number // seconds between stills of the desktop in the chat view; 0: none
   askBeforePaste: boolean
+  englishTitles: boolean // shows by their English title, where they have one
   subtitleCover: boolean // a toolbar button for a box over the subtitles
   subtitleCoverDetection: 'manual' | 'region' | 'box'
   subtitleCoverDetectionInterval: number // ms between checks
@@ -81,6 +82,7 @@ const defaultPreferences: Preferences = {
   chatViewOnPause: true,
   streamPreview: 5,
   askBeforePaste: true,
+  englishTitles: true,
   subtitleCover: false,
   subtitleCoverDetection: 'manual',
   subtitleCoverDetectionInterval: 50,
@@ -152,7 +154,7 @@ effect(() => {
 })
 
 // The settings window, opened from the header and from inside a room.
-export type SettingsSection = 'account' | 'appearance' | 'chat' | 'room' | 'notifications' | 'shortcuts'
+export type SettingsSection = 'account' | 'appearance' | 'chat' | 'room' | 'anime' | 'notifications' | 'shortcuts'
 export const settingsOpen = signal<SettingsSection | null>(null)
 
 effect(() => {

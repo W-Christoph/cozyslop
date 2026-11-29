@@ -16,6 +16,7 @@ import { ShowDialog } from './ShowDialog'
 import { WatchHistory } from './WatchHistory'
 import { WatchResults } from './WatchResults'
 import { WatchTable } from './WatchTable'
+import { titleOf } from './titles'
 import styles from './WatchlogView.module.css'
 
 const TAB_KEY = 'cozycast-watchlog-tab'
@@ -336,8 +337,8 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
         <Button variant="danger" onClick={() => { void remove(removing.anime, removing.everyone) }}>Remove</Button>
       </>}>
         <p class={styles.confirm}>{removing.everyone
-          ? <>Remove <strong>{removing.anime.title}</strong> from everyone’s list, with their progress in it? This cannot be undone.</>
-          : <>Remove <strong>{removing.anime.title}</strong> from your list, with the episodes you watched? This cannot be undone. To keep those, drop it instead.</>}</p>
+          ? <>Remove <strong>{titleOf(removing.anime)}</strong> from everyone’s list, with their progress in it? This cannot be undone.</>
+          : <>Remove <strong>{titleOf(removing.anime)}</strong> from your list, with the episodes you watched? This cannot be undone. To keep those, drop it instead.</>}</p>
       </Modal>
     )}
   </>

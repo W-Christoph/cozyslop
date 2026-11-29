@@ -16,7 +16,7 @@ export function ProgressCell({ watched, episodes, mode, label, onOpen }: {
   const count = countEpisodes(watched)
   const gaps = skipped(watched).map(rangeText).join(', ')
   const done = episodes !== null && count >= episodes
-  const how = mode === 'dropped' ? 'Dropped' : mode === 'hold' ? 'On hold' : mode === 'casual' ? 'Watching casually' : ''
+  const how = mode === 'dropped' ? 'Dropped' : mode === 'hold' ? 'Left alone' : mode === 'casual' ? 'Watching casually' : ''
   return (
     <button type="button" class={`${styles.cell} ${mode === 'dropped' ? styles.ignored : ''}`} onClick={onOpen}
       title={[how, gaps ? `Skipped ${gaps}` : ''].filter(Boolean).join(' · ') || undefined}

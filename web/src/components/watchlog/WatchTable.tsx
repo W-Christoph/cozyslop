@@ -5,6 +5,7 @@ import { Cover } from './AnimeSearch'
 import { ProgressCell } from './ProgressCell'
 import { finished } from './episodes'
 import { together, type Together } from './together'
+import { otherTitle, titleOf } from './titles'
 import styles from './WatchTable.module.css'
 
 type Status = 'all' | 'going' | 'new' | 'done'
@@ -43,7 +44,7 @@ export function WatchTable({ anime, people, self, playing, watchedOf, watchedAt,
       together: together(a, following.length ? following : started ? [] : open, (u) => watchedOf(a.id, u)),
     }
   })
-  rows.sort((a, b) => Number(b.anime.id === playing) - Number(a.anime.id === playing) || b.recent - a.recent || a.anime.title.localeCompare(b.anime.title))
+  rows.sort((a, b) => Number(b.anime.id === playing) - Number(a.anime.id === playing) || b.recent - a.recent || titleOf(a.anime).localeCompare(titleOf(b.anime)))
   // In progress while someone is in the middle of it; finished once all who
   // started it have finished or dropped it.
   const statusOf = (r: typeof rows[number]): Status => (r.going ? 'going' : r.started ? 'done' : 'new')
@@ -86,16 +87,16 @@ export function WatchTable({ anime, people, self, playing, watchedOf, watchedAt,
                 <button type="button" class={styles.showLink} title="Show details and manage" onClick={() => onShow(a)}>
                   <Cover anime={a} size={44} />
                   <span class={styles.titles}>
-                    <span class={styles.title}>{a.title}</span>
+                    <span class={styles.title}>{titleOf(a)}</span>
                     {a.id === playing && <span class={styles.now}>Watching now</span>}
-                    {a.titleEnglish && a.titleEnglish !== a.title && <span class={styles.english}>{a.titleEnglish}</span>}
+                    {otherTitle(a) && <span class={styles.english}>{otherTitle(a)}</span>}
                   </span>
                 </button>
               </th>
               {people.map((p) => (
                 <td key={p.username} class={styles.cell}>
                   <ProgressCell watched={watchedOf(a.id, p.username)} episodes={a.episodes} mode={modeOf(a.id, p.username)}
-                    label={`${nickname.get(p.username)} in ${a.title}`} onOpen={() => onOpen(a, p)} />
+                    label={`${nickname.get(p.username)} in ${titleOf(a)}`} onOpen={() => onOpen(a, p)} />
                 </td>
               ))}
               <td class={styles.cell}><TogetherText together={t} nickname={(u) => nickname.get(u) ?? u} /></td>

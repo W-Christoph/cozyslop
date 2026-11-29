@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { watchlog, type WatchAnime } from '../../api'
 import { Icon } from '../ui/Icon'
 import { LoadingIndicator } from '../ui/Spinner'
+import { otherTitle, titleOf } from './titles'
 import styles from './AnimeSearch.module.css'
 
 // What AniList finds for a text, asked once typing pauses; a newer text makes
@@ -110,9 +111,9 @@ export function AnimeSearch({ onPick, placeholder = 'Search AniList…', autoFoc
                 onMouseEnter={() => setAt(i)} onMouseDown={(e) => { e.preventDefault(); pick(anime) }}>
                 <Cover anime={anime} size={40} />
                 <span class={styles.text}>
-                  <span class={styles.title}>{anime.title}</span>
+                  <span class={styles.title}>{titleOf(anime)}</span>
                   <span class={styles.detail}>
-                    {[anime.titleEnglish !== anime.title && anime.titleEnglish, anime.year, anime.episodes && `${anime.episodes} episodes`].filter(Boolean).join(' · ')}
+                    {[otherTitle(anime), anime.year, anime.episodes && `${anime.episodes} episodes`].filter(Boolean).join(' · ')}
                   </span>
                 </span>
               </li>
@@ -123,10 +124,16 @@ export function AnimeSearch({ onPick, placeholder = 'Search AniList…', autoFoc
   )
 }
 
-// A show's cover, or a blank of its size (also when it does not load).
-export function Cover({ anime, size }: { anime: Pick<WatchAnime, 'coverUrl'>; size: number }) {
-  return anime.coverUrl
-    ? <img class={styles.cover} src={anime.coverUrl} alt="" width={size * 0.7} height={size} loading="lazy" referrerPolicy="no-referrer"
-      onError={(e) => { e.currentTarget.removeAttribute('src') }} />
-    : <span class={styles.cover} style={{ width: size * 0.7, height: size }} />
+// A show's cover, or a blank of its size (also when it does not load). The
+// one known is AniList's small one; large is for showing it big: the first
+// of its larger ones there is (not every show has the largest).
+export function Cover({ anime, size, large, class: className = '' }: { anime: Pick<WatchAnime, 'coverUrl'>; size: number; large?: boolean; class?: string }) {
+  if (!anime.coverUrl) return <span class={`${styles.cover} ${className}`} style={{ width: size * 0.7, height: size }} />
+  const sources = [...new Set([...(large ? ['large', 'medium'].map((s) => anime.coverUrl.replace('/cover/small/', `/cover/${s}/`)) : []), anime.coverUrl])]
+  return <img key={anime.coverUrl} class={`${styles.cover} ${className}`} src={sources[0]} alt="" width={size * 0.7} height={size} loading="lazy" referrerPolicy="no-referrer"
+    onError={(e) => {
+      const next = sources[sources.indexOf(e.currentTarget.getAttribute('src') ?? '') + 1]
+      if (next) e.currentTarget.src = next
+      else e.currentTarget.removeAttribute('src')
+    }} />
 }

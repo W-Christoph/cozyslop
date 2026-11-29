@@ -84,7 +84,7 @@ const (
 	FollowNew       = "new"       // they saw one episode in a room, and have not said whether they keep it
 	FollowFollowing = "following" // they are watching it
 	FollowCasual    = "casual"    // they watch along when they are there; nobody waits
-	FollowHold      = "hold"      // they have paused it
+	FollowHold      = "hold"      // they had paused it; no longer to be chosen
 	FollowDropped   = "dropped"   // they have stopped
 )
 
@@ -432,7 +432,7 @@ func lastWatched(ctx context.Context, tx *sql.Tx, userID, animeID int64) (last i
 }
 
 // listWatched puts a show an account has just watched some of on its list,
-// as mode. One that was planned or on hold is followed (again), and so is a
+// as mode. One that was planned or left alone is followed (again), and so is a
 // new one with its second episode, or ticked by hand (mode following).
 func listWatched(ctx context.Context, tx *sql.Tx, userID, animeID int64, mode string, now int64) error {
 	_, err := tx.ExecContext(ctx,

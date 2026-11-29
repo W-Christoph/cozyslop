@@ -9,7 +9,7 @@ import { finished, lastEpisode, nextEpisode } from './episodes'
 // someone they watch it with is not here and has not seen it. new: they saw
 // one episode in a room, to keep or not. want: on the list for later.
 // casual: they watch it along with others, and none of those is here. hold:
-// paused, or left alone for STALE.
+// left alone for STALE.
 export type ListSection = 'now' | 'waiting' | 'want' | 'new' | 'casual' | 'hold' | 'finished' | 'dropped'
 export const listSections: readonly ListSection[] = ['now', 'waiting', 'want', 'new', 'casual', 'hold', 'finished', 'dropped']
 
@@ -34,7 +34,7 @@ export interface ListItem {
 }
 
 // How a show is on a list now: one that could be watched on and was left
-// alone for long is on hold, without anyone having to say so.
+// alone for long is put away (hold), without anyone having to say so.
 export function modeNow(anime: WatchAnime, mode: WatchMode, watched: readonly WatchRange[], at: number, now: number): WatchMode {
   const running = mode === 'following' || mode === 'casual'
   return running && at < now / 1000 - STALE && !finished(watched, anime.episodes) && aired(anime, nextEpisode(watched), now) ? 'hold' : mode
@@ -58,10 +58,17 @@ export function myList(log: Watchlog, self: string, here: ReadonlySet<string>, n
     const watched = watchedOf(a.id, self), last = lastEpisode(watched)
     const mode = modeNow(a, mine.mode, watched, Math.max(mine.changedAt, watchedAt(a.id, self)), now)
     // Who is watched with: if they watch it themselves, and have not finished
-    // it. Whoever paused or dropped it, or watches casually, is not waited for.
+    // it. Whoever dropped it or left it alone, or watches casually, is not
+    // waited for. Who was picked by hand need not have started it, nor have it on
+    // their list.
     const picked = new Map(log.with.filter((w) => w.animeId === a.id).map((w) => [w.username, w.mode]))
-    const company = rows.filter((r) => (picked.get(r.username) === 'auto' || picked.get(r.username) === 'yes')
-      && (r.mode === 'following' || r.mode === 'new') && !finished(r.watched, a.episodes))
+    for (const [username, how] of picked) {
+      if (how === 'yes' && username !== self && !rows.some((r) => r.username === username)) {
+        rows.push({ username, watched: watchedOf(a.id, username), mode: 'planned' })
+      }
+    }
+    const company = rows.filter((r) => (r.mode === 'following' || r.mode === 'new' ? picked.get(r.username) === 'auto' || picked.get(r.username) === 'yes'
+      : r.mode === 'planned' && picked.get(r.username) === 'yes') && !finished(r.watched, a.episodes))
     const along = company.filter((r) => here.has(r.username))
     const next = Math.min(nextEpisode(watched), ...along.map((r) => nextEpisode(r.watched)))
     const away = company.filter((r) => !here.has(r.username))

@@ -485,24 +485,27 @@ but shows its cover images.
 
 Everyone has a list of their own (`watch_list`): nobody else's doing puts a
 show on it or takes one off. A show is on it as `planned` (want to watch),
-`following`, `casual` (along when they are there), `hold`, `dropped`, or
+`following`, `casual` (along when they are there), `dropped`, or
 `new`: an episode of it was marked for them in a room, and they have not said
-whether they keep it; a second episode keeps it. Watching a planned or held
-show follows it again. Removing a show from one's list removes what one
+whether they keep it; a second episode keeps it. Watching a planned show
+follows it. `hold` can no longer be chosen; a show stored so counts as left
+alone, and watching it follows it again. Removing a show from one's list removes what one
 watched of it too; only admins remove a show for everyone.
 
 The list (`WatchList`, sorted by `list.ts`) has what can be watched now, what
 waits, what one wants to watch and what is new from a room; casual shows
-with nobody here who watches them, held, finished and dropped ones are put
-away under it. A show left alone for two months that could be watched on is
-on hold without anyone saying so; one that waits to air is not. The episode
+with nobody here who watches them, ones left alone, finished and dropped ones
+are put away under it. Left alone is a show not watched for two months that
+could be watched on; one that waits to air is not. The episode
 to go on with is the one after the last one watched; episodes left out before
 it are not gone back to.
 
 A show waits only for who one watches it with (`watch_with`), which is one's
 own choice and changes nothing for them, and only while they are not in the
 room, have not seen the next episode, and watch the show themselves: not if
-they paused, dropped, finished or left it alone, or watch casually. Outside a
+they dropped, finished or left it alone, or watch casually. Who was
+picked by hand is waited for before they start it too, whether they have it
+on their list or not. Outside a
 room nobody is there. Who is there and behind sets the next episode. It is
 found out by itself when a room marks an episode: starting the show together
 makes company (`auto`), and so do two in a row later on; one is joining in (`joined`, shown, not waited for, and
@@ -518,7 +521,10 @@ back. One search finds shows on the list, wherever they are on it, and shows
 to add: the server's, then AniList's. Admins also have "All shows", a table
 of everyone's progress. A click on a show opens it (`ShowDialog`): everyone's
 progress, how it is on their list (one's own to change, admins anyone's),
-where it is watched, and its episodes.
+where it is watched, and its episodes. Its cover there is AniList's larger
+one, its address made from the small one's (`Cover`); not every show has the
+largest, so the next smaller is tried. Shows go by their English title where
+they have one, or by the original one (Settings, Anime; per browser).
 
 In a room the same view opens as a window over the stream
 (`WatchlogWindow`, from the toolbar or the sheet of the "Watching" bar at the
@@ -592,7 +598,7 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
   `…/show-episode-5`): when a suggestion for it is saved, or someone links
   the page to the show, or at once for a page whose name was linked before.
   Anyone on the watchlog can also set it in the show's window. The list
-  then has "Ep N": in a room, for who may use the remote, the play
+  then has "Open ep N": in a room, for who may use the remote, the play
   helper opens it in a new tab of the desktop's Firefox (`POST /open?url=`;
   `watch_open`, the address made by the server); on the Watchlog page in a
   tab of one's own browser. Firefox runs without `--no-remote` for this: a
@@ -606,7 +612,7 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
   airs, soonest first.
 - A new suggestion saves the previous one first. Turning the setting off
   drops the open suggestion unsaved.
-- An account can leave the watchlog (Settings, Room, "Take part in the
+- An account can leave the watchlog (Settings, Anime, "Take part in the
   watchlog"; `users.watchlog_off`). Then it is as if it were not there:
   rooms do not note what it sees, do not tell it what plays or ask it
   anything, and it has no watchlog button or page; the watchlog leaves it

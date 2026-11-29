@@ -156,7 +156,9 @@ func TestWatchlog(t *testing.T) {
 	// Bob stopped following it: alice may not say so, bob and admins may.
 	a.error(alice, "PUT", "/api/watchlog/follow/154587/bob", map[string]any{"mode": "dropped"}, 403, "You can only change your own progress.")
 	a.error(admin, "PUT", "/api/watchlog/follow/1/bob", map[string]any{"mode": "dropped"}, 404, "That show is not on the watchlog.")
-	a.error(admin, "PUT", "/api/watchlog/follow/154587/bob", map[string]any{"mode": "sometimes"}, 400, "The mode is planned, following, casual, hold or dropped.")
+	for _, mode := range []string{"sometimes", "hold"} {
+		a.error(admin, "PUT", "/api/watchlog/follow/154587/bob", map[string]any{"mode": mode}, 400, "The mode is planned, following, casual or dropped.")
+	}
 	var following struct {
 		Follows  []store.Follow
 		Progress []store.Progress

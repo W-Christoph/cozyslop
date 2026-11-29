@@ -90,6 +90,13 @@ test('a show waits for who it is watched with, unless they are here or have seen
   assert.deepEqual(brief(one(['following', [[1, 4]]], ['bob'])), ['now', 5, ['bob'], []])
   assert.deepEqual(brief(one(['following', [[1, 4]]], [], { bob: 'yes' })), ['waiting', 5, [], ['bob']])
   assert.deepEqual(brief(one(['following', [[1, 4]]], [], { bob: 'no' })), ['now', 5, [], []])
+  // Picked by hand, they need not have started it, nor have it on their list.
+  for (const row of [['planned', []], [null, []]]) {
+    assert.deepEqual(brief(one(row, [], { bob: 'yes' })), ['waiting', 5, [], ['bob']], JSON.stringify(row))
+    assert.deepEqual(brief(one(row, ['bob'], { bob: 'yes' })), ['now', 1, ['bob'], []])
+    assert.deepEqual(brief(one(row, [], { bob: 'auto' })), ['now', 5, [], []])
+  }
+  assert.deepEqual(listed([{ anime: show(1), rows: { me: ['following', []] }, with: { bob: 'yes' } }])[1].waiting, ['bob'])
   // Ahead: nothing to wait for. Behind and here: from their episode.
   assert.deepEqual(one(['following', [[1, 9]]]).ahead, ['bob'])
   assert.deepEqual(brief(one(['following', [[1, 2]]], ['bob'])), ['now', 3, ['bob'], []])
@@ -110,7 +117,7 @@ test('someone who joined for an episode holds nobody up', () => {
   assert.equal(listed(shows, ['mika', 'tobi'])[1].next, 6)
 })
 
-test('what is left alone goes on hold, unless it has to air', () => {
+test('what is left alone is put away, unless it has to air', () => {
   const now = Date.now() / 1000
   const items = listed([
     { anime: show(1), rows: { me: ['following', [[1, 4]], 70] } },
@@ -159,7 +166,7 @@ test('what has aired, when the next does, and where someone is', () => {
   const { standing } = airing
   assert.equal(standing(soon, []), 'Not started')
   assert.equal(standing(soon, [[5, 5]]), 'Up to ep 5')
-  assert.match(standing(soon, [[1, 7]]), /^Up to date · Ep 8 airs /)
+  assert.equal(standing(soon, [[1, 7]]), 'Up to date')
   assert.equal(standing(soon, [[1, 8]]), 'Up to date')
   assert.equal(standing({ ...show(5, null), episodes: 28 }, [[1, 28]]), 'Finished')
   assert.equal(standing({ ...show(5, null), episodes: 28 }, [[15, 28]]), 'Finished · eps 1–14 not marked')

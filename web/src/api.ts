@@ -107,8 +107,9 @@ export interface WatchProgress {
 // How a show is on someone's list. planned: they want to watch it. new: they
 // saw one episode in a room, and have not said whether they keep it.
 // following: they are watching it, and who watches it with them waits.
-// casual: they watch along when they are there. hold: paused. dropped: they
-// have stopped.
+// casual: they watch along when they are there. hold: left alone; put
+// on hold by hand until that could no longer be chosen. dropped: they have
+// stopped.
 export type WatchMode = 'planned' | 'new' | 'following' | 'casual' | 'hold' | 'dropped'
 export interface WatchFollow { username: string; animeId: number; mode: WatchMode; changedAt: number; locked: boolean } // unix seconds; locked: who I watch it with is fixed (mine only)
 

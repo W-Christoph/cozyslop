@@ -255,14 +255,14 @@ progress is `{"username":"…","animeId":…,"watched":[[1,4],[6,6]]}`: the epis
 
 | Method and path | Caller | Request body | Response | Notable errors |
 |---|---|---|---|---|
-| `GET /api/watchlog` | Account | None | 200 `{"anime":[…],"people":[{"username","nickname","nameColor","avatarUrl"}],"progress":[{"username","animeId","watched":[[1,4],[6,6]],"watchedAt":<unix s>}],"follows":[{"username","animeId","mode","changedAt","locked"}],"with":[{"username","animeId","mode"}],"aliases":[…]}`; shows by title; `watched` is the episodes as ranges, in order; `follows` is the shows on everyone's lists, and how (`planned`, `new`, `following`, `casual`, `hold`, `dropped`); `locked`, on the caller's own, that who they watch it with is fixed; `with` is who the caller watches a show with (`auto`, `yes`), who joined for its last episode (`joined`) and who not by choice (`no`); `aliases` (`[{"alias","animeId"}]`) are the names of files and pages that count as a show; people are the enabled accounts with a list | |
+| `GET /api/watchlog` | Account | None | 200 `{"anime":[…],"people":[{"username","nickname","nameColor","avatarUrl"}],"progress":[{"username","animeId","watched":[[1,4],[6,6]],"watchedAt":<unix s>}],"follows":[{"username","animeId","mode","changedAt","locked"}],"with":[{"username","animeId","mode"}],"aliases":[…]}`; shows by title; `watched` is the episodes as ranges, in order; `follows` is the shows on everyone's lists, and how (`planned`, `new`, `following`, `casual`, `dropped`, or `hold`, which can no longer be set); `locked`, on the caller's own, that who they watch it with is fixed; `with` is who the caller watches a show with (`auto`, `yes`), who joined for its last episode (`joined`) and who not by choice (`no`); `aliases` (`[{"alias","animeId"}]`) are the names of files and pages that count as a show; people are the enabled accounts with a list | |
 | `GET /api/watchlog/search?q=<text>` | Account | None | 200 up to 10 shows from AniList, best match first, each with `year` (or `null`) | 400 `"Search for 2 to 100 characters."`; 429 `"Asking AniList too fast. Wait a moment."` (searches and added shows together: 10 in a burst, then one more every 2 seconds); 502 `"AniList did not answer. Try again."`; 503 AniList unavailable |
 | `POST /api/watchlog/anime` | Account | `{"id":<AniList id>}` | 200 the show, added or refreshed from AniList | 404 `"AniList has no such anime."`; 429 as for search; 502 AniList unreachable |
 | `PUT /api/watchlog/anime/{id}/address` | Account | `{"url":"…"}`: the page of an episode with `{ep}` where its number goes, or of any episode whose address says which (`…/show-episode-5`, `?ep=5`), or `""` for none | 200 the show, its `watchUrl` with `{ep}` | 400 `"Give the address of an episode's page, with {ep} where its number goes."` (not an http(s) address, or no episode in it); 404 `"That show is not on the watchlog."` |
 | `DELETE /api/watchlog/anime/{id}` | Admin | None | 204; removes the show from everyone's lists, with their progress in it and the file names matched to it | 403 `"Only admins can remove a show for everyone."`; 404 `"That show is not on the watchlog."` |
 | `DELETE /api/watchlog/aliases/{alias}` | Admin | None | 204; the name no longer means a show, and what plays under it is matched anew | 403 `"Only admins can unlink a name."`; 404 `"That name is not linked to a show."` |
 | `PUT /api/watchlog/progress/{animeId}/{username}` | That account, or an admin | `{"from":3,"to":5,"watched":true}`: the episodes 3 to 5 are watched, or with `false` are not; `to` may be left out for one episode | 200 `{"username","animeId","watched":[[1,5]]}`: what is watched now | 400 `"The show has no such episode."` (below 1, `to` below `from`, over 9999, or ticking past the show's episode count); 403 `"You can only change your own progress."`; 404 unknown show or user |
-| `PUT /api/watchlog/follow/{animeId}/{username}` | That account, or an admin | `{"mode":"planned"\|"following"\|"casual"\|"hold"\|"dropped"}`: puts the show on their list, or changes how it is on it | 204 | 400 `"The mode is planned, following, casual, hold or dropped."`; 403 `"You can only change your own progress."`; 404 unknown show or user |
+| `PUT /api/watchlog/follow/{animeId}/{username}` | That account, or an admin | `{"mode":"planned"\|"following"\|"casual"\|"dropped"}`: puts the show on their list, or changes how it is on it | 204 | 400 `"The mode is planned, following, casual or dropped."`; 403 `"You can only change your own progress."`; 404 unknown show or user |
 | `PUT /api/watchlog/with/{animeId}/{username}` | Account | `{"with":true}`: the caller watches the show with that account, and waits for it; `false`, not. Nothing changes for the other | 204 | 400 `"That is you."`; 404 unknown show or user |
 | `PUT /api/watchlog/lock/{animeId}` | Account | `{"locked":true}`: who the caller watches the show with changes by hand only; `false`, by itself again | 204 | 404 `"That show is not on your list."` |
 | `DELETE /api/watchlog/list/{animeId}` | Account | None | 204; the show is off the caller's list, with what they watched of it | |
@@ -326,7 +326,7 @@ nobody else may hold the remote. The tab that asked gets
 `{"type":"file_result","action":"delete"|"play","name":"<file>","error":"…"}`,
 with `error` `""` if it worked (see `docs/architecture.md`).
 With the `watchlog` setting on, `welcome.playing` is the episode VLC or Firefox
-plays on the desktop (`{"animeId":…,"title":"…","episode":5,"linked":false}`; `linked` when its name was
+plays on the desktop (`{"animeId":…,"title":"…","titleEnglish":"…","episode":5,"linked":false}`; `linked` when its name was
 linked to the show before and the show is not AniList's guess; `animeId` `0` when the
 show was not recognised; `null` when nothing is) and `welcome.watch` the open
 suggestion to mark an episode watched (`null` when there is none);
@@ -341,7 +341,7 @@ unknown), and what they said ahead with
 playing." without one). Yes and no are their answer when it ends: they are
 not asked. An account that left the watchlog (`watchlogOff` on its user) gets
 `playing` and `watch` as `null` always. A
-suggestion is `{"id","animeId","title","coverUrl","episodes","episode","file","applyAt","viewers":[{"key","nickname","coverage","checked","answered","earlier","earlierToo"}]}`,
+suggestion is `{"id","animeId","title","titleEnglish","coverUrl","episodes","episode","file","applyAt","viewers":[{"key","nickname","coverage","checked","answered","earlier","earlierToo"}]}`,
 and `viewers` is only the one it is sent to: nobody sees the others.
 `coverage` is the share of the episode they saw (0 to 1); `checked`, their
 answer if they do not give one (yes from 70%, no from 20%); `answered`

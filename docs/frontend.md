@@ -27,7 +27,7 @@ web/src/
                       Field/Input/Select/Checkbox, Switch, RadioCards, Slider, Badge,
                       Notice, Avatar, EmptyState
   components/settings/ the personal settings window (account, appearance, chat, room,
-                      notifications); opened through `settingsOpen` in app/state.ts
+                      anime, shortcuts, notifications); opened through `settingsOpen` in app/state.ts
   styles/tokens.css   design tokens (themes, accent colours)
   styles/base.css     element defaults only
 web/public/           static files served at / (svg/, png/, audio/), same paths as CozyCast

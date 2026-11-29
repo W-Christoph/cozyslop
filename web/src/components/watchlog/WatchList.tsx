@@ -13,7 +13,7 @@ const sections: { id: ListSection; title: string; icon: IconName }[] = [
 ]
 // Put away under the list.
 const folded: { id: ListSection; title: string }[] = [
-  { id: 'casual', title: 'Casually' }, { id: 'hold', title: 'On hold' }, { id: 'finished', title: 'Finished' }, { id: 'dropped', title: 'Dropped' },
+  { id: 'casual', title: 'Casually' }, { id: 'hold', title: 'Left alone' }, { id: 'finished', title: 'Finished' }, { id: 'dropped', title: 'Dropped' },
 ]
 
 // My list of shows (list.ts): what I can watch now, what waits and for
@@ -35,8 +35,8 @@ export function WatchList({ log, people, self, here, playing, heading: Heading =
   const at = (i: ListItem) => (menu?.id === i.anime.id ? menu.section : i.section)
   const of = (section: ListSection) => items.filter((i) => at(i) === section)
     .sort((a, b) => Number(b.anime.id === playing) - Number(a.anime.id === playing))
-  const line = (i: ListItem, first: boolean) => (
-    <WatchListLine key={i.anime.id} item={i} log={log} people={people} self={self} here={here} first={first} playing={i.anime.id === playing}
+  const line = (i: ListItem) => (
+    <WatchListLine key={i.anime.id} item={i} log={log} people={people} self={self} here={here} playing={i.anime.id === playing}
       menu={menu?.id === i.anime.id} onMenu={() => setMenu(menu?.id === i.anime.id ? null : { id: i.anime.id, section: i.section })} {...actions} />
   )
   const open = unfolded && of(unfolded)
@@ -47,7 +47,7 @@ export function WatchList({ log, people, self, here, playing, heading: Heading =
       return found.length > 0 && (
         <section key={id} class={`${styles.section} ${styles[id] ?? ''}`} aria-label={title}>
           <Heading class={styles.heading}><Icon name={icon} size={16} />{title}<span class={styles.count}>{found.length}</span></Heading>
-          <ul class={styles.list}>{found.map((i, n) => line(i, id === 'now' && n === 0))}</ul>
+          <ul class={styles.list}>{found.map(line)}</ul>
         </section>
       )
     })}
@@ -61,6 +61,6 @@ export function WatchList({ log, people, self, here, playing, heading: Heading =
         )
       })}
     </div>
-    {open && open.length > 0 && <ul class={styles.list}>{open.map((i) => line(i, false))}</ul>}
+    {open && open.length > 0 && <ul class={styles.list}>{open.map(line)}</ul>}
   </>
 }

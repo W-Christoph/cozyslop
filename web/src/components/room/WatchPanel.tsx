@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'preact/hooks'
 import type { WatchProposal, WatchViewer } from '../../room/protocol'
 import { AnimeSearch, Cover } from '../watchlog/AnimeSearch'
+import { titleOf } from '../watchlog/titles'
 import { Checkbox } from '../ui/Field'
 import { Icon } from '../ui/Icon'
 import { useRoomStore } from './RoomContext'
@@ -34,7 +35,7 @@ function WatchPlayingBar() {
           </span>
         )}
       </span>
-      <strong class={styles.show} title={playing.title}>{playing.title}</strong>
+      <strong class={styles.show} title={titleOf(playing)}>{titleOf(playing)}</strong>
     </span>
     <span class={styles.ep}>Ep {playing.episode}</span>
   </>
@@ -44,13 +45,13 @@ function WatchPlayingBar() {
     <div>
       <div class={styles.bar}>
         <button type="button" class={`${styles.playing} ${styles.open}`} aria-expanded={open} aria-controls={id}
-          aria-label={`${state}: ${playing.title}, episode ${playing.episode}${mine ? `, you saw ${seen}%` : ''}`} onClick={() => setOpen(!open)}>
+          aria-label={`${state}: ${titleOf(playing)}, episode ${playing.episode}${mine ? `, you saw ${seen}%` : ''}`} onClick={() => setOpen(!open)}>
           {line}
           {!known && <span class={styles.wanted}>Which show?</span>}
           <span class={`${styles.chevron} ${open ? styles.up : ''}`}><Icon name="chevronDown" size={16} /></span>
         </button>
         {mine && <span class={styles.line}><span class={marked ? styles.full : ''} style={{ width: `${seen}%` }} /></span>}
-        <span class={styles.hidden} role="status">{`${state}: ${playing.title}, episode ${playing.episode}`}</span>
+        <span class={styles.hidden} role="status">{`${state}: ${titleOf(playing)}, episode ${playing.episode}`}</span>
       </div>
       {open && <div id={id} class={styles.sheet}><WatchSheet key={`${playing.animeId} ${playing.episode}`} playing={playing} mine={mine} /></div>}
     </div>
@@ -97,12 +98,12 @@ function WatchAsk({ proposal: p, viewer }: { proposal: WatchProposal; viewer: Wa
     : `${viewer.earlier} earlier ep${viewer.earlier === 1 ? '' : 's'}`
   const said = `watch-default-${p.id}` // what happens without an answer, for the buttons
   return (
-    <section class={styles.card} aria-label={known ? `Did you watch ${p.title} episode ${p.episode}?` : 'Which show did you watch?'}>
+    <section class={styles.card} aria-label={known ? `Did you watch ${titleOf(p)} episode ${p.episode}?` : 'Which show did you watch?'}>
       <div class={styles.head}>
         {known && <Cover anime={p} size={48} />}
         <div class={styles.headText}>
           <span class={styles.label}>Watched?</span>
-          <strong class={styles.title} title={p.file}>{known ? p.title : 'Which show was this?'}</strong>
+          <strong class={styles.title} title={p.file}>{known ? titleOf(p) : 'Which show was this?'}</strong>
           <div class={styles.episode}>
             Episode
             {fixing && <button type="button" class={styles.step} aria-label="Episode before" disabled={p.episode <= 1}

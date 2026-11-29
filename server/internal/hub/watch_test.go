@@ -407,7 +407,7 @@ func TestWatchFindsShowSpelledWithoutSigns(t *testing.T) {
 	d.set(playStatus{State: "playing", Source: "firefox", Length: 100, Title: "An Episode's Title",
 		URL: "https://site.example/watch/AbCdEf_123/im-dating-a-dark-summoner?ep=6"})
 	f.r.checkPlayback(f.ctx)
-	requireEqual(t, *a.wait(t, "playing").(playingMsg).Playing, WatchPlaying{AnimeID: 7, Title: "Dark Summoner to Dekiteiru", Episode: 6})
+	requireEqual(t, *a.wait(t, "playing").(playingMsg).Playing, WatchPlaying{AnimeID: 7, Title: "Dark Summoner to Dekiteiru", TitleEnglish: "I'm Dating a Dark Summoner", Episode: 6})
 
 	// Only a show with the same letters counts: not whatever else is found.
 	d.set(playStatus{State: "playing", Source: "firefox", Length: 100, Title: "Another",

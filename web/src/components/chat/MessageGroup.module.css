@@ -2,6 +2,7 @@
 .subMessage { position: relative; padding: 0.15em 1em; font-size: 0.9em; }
 .subMessage.last { padding-bottom: 0.5em; }
 .subMessage:hover { background: var(--color-message-hover); }
+.subMessage.editing { background: none; }
 /* Edit and delete: one small bar in the look of the room's tooltips. */
 .actions { z-index: 2; position: absolute; top: 0.1em; right: 0.3em; display: flex; gap: 1px; padding: 1px; background: var(--color-accent); border-radius: 0.3em; box-shadow: 0 1px 4px var(--color-shadow); visibility: hidden; }
 .subMessage:hover > .actions, .subMessage:focus-within > .actions { visibility: visible; }

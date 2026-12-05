@@ -76,7 +76,8 @@ export function MessageGroup({ messages, wide = false, editing, onEdit, onEndEdi
         <div class={styles.deleted}>deleted</div>
       </div>
       : editing === message.id
-      ? <MessageEditor key={message.id} message={message} onClose={onEndEdit} />
+      // In a message's place: its size and indent, in every chat style.
+      ? <div class={`${styles.subMessage} ${styles.editing}`} key={message.id}><MessageEditor message={message} onClose={onEndEdit} /></div>
       : <div class={`${styles.subMessage} ${index === messages.length - 1 ? styles.last : ''} ${message.id > 0 && (own || store.rights.value.admin) ? styles.withActions : ''} ${actions === message.id ? styles.actionsShown : ''}`} key={message.id} onPointerUp={(event) => {
         if (event.pointerType !== 'touch' || message.id <= 0 || (!own && !store.rights.value.admin)) return
         // A picture or link still opens; the actions show as well, since such

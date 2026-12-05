@@ -1,5 +1,10 @@
-.editor { padding: 0.15em 1em 0.5em; font-size: 0.9em; }
-.wrapper { background: var(--color-accent) var(--noise); border-radius: 3px; padding: 10px; }
-.wrapper textarea { display: block; border: 0; padding: 0; line-height: 18px; width: 100%; color: var(--color-text); background: transparent; resize: none; font: 15px/18px var(--font-sans); }
-.hint { font-size: 0.7em; margin: 0.5em 0 0.6em 0.5em; }
-.hint button, .hint button:hover { color: var(--color-orange); padding: 0; background: transparent; }
+/* In a message's place (MessageGroup): as large as the chat's text, and
+   indented as its messages are. */
+.editor { padding-top: 0.15em; }
+.wrapper { background: var(--color-accent) var(--noise); border-radius: 3px; padding: 0.6em; }
+.wrapper textarea { display: block; border: 0; padding: 0; width: 100%; color: var(--color-text); background: transparent; resize: none; font: inherit; line-height: 1.3; }
+/* Outlined as the chat's own input is, not the text alone. */
+.wrapper textarea:focus { outline: none; }
+.wrapper:focus-within { outline: 1px solid var(--color-high-contrast); }
+.hint { font-size: 0.75em; margin: 0.4em 0 0 0.5em; }
+.hint button, .hint button:hover { color: var(--color-orange); padding: 0; background: transparent; font: inherit; }

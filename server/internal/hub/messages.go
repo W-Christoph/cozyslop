@@ -86,6 +86,9 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 	case "watch_link":
 		go func() { r.report(c, msg.Type, r.linkPlaying(ctx, c, msg.AnimeID)) }()
 		return
+	case "watch_site":
+		go func() { r.report(c, msg.Type, r.answerPlayingSite(ctx, c, msg.Checked)) }()
+		return
 	case "watch_open":
 		go func() { r.report(c, msg.Type, r.openEpisode(ctx, c, msg.AnimeID, msg.Episode)) }()
 		return

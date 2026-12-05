@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { api, type ServerSettings } from '../../api'
 import { refreshServerSettings, serverSettings } from '../../app/state'
+import { AnimeSites } from '../../components/admin/AnimeSites'
 import { Button } from '../../components/Button'
 import { Field, Textarea } from '../../components/ui/Field'
 import { FormActions } from '../../components/ui/FormActions'
@@ -68,6 +69,7 @@ export function ServerSettingsTab() {
           </Button>
         </FormActions>
       </form>
+      {settings.watchlog && <AnimeSites />}
     </Section>
   )
 }

@@ -66,6 +66,10 @@ export interface WatchPlaying {
   titleEnglish?: string // "" if it has none
   episode: number
   linked: boolean // its name was linked to the show before; otherwise the show is AniList's guess
+  // A web page's site nobody said is an anime site or not: the page is not
+  // taken for a show's (animeId 0) until someone says it is one. Pages of
+  // sites that are not are not sent.
+  site?: string
 }
 
 // Where the episode playing stands for me.
@@ -161,4 +165,5 @@ export type ClientMessage =
   | { type: 'watch_episode'; id: number; episode: number }
   | { type: 'watch_anime'; id: number; animeId: number } // AniList id
   | { type: 'watch_link'; animeId: number } // the show of what plays, remembered for its name
+  | { type: 'watch_site'; checked: boolean } // whether the site of the page that plays is an anime site
   | { type: 'watch_open'; animeId: number; episode: number } // opens the episode in the desktop's Firefox, at the show's address

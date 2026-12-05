@@ -86,6 +86,7 @@ func newWatchFixture(t *testing.T) (*fixture, *fakeDesktop) {
 	wl, err := store.OpenWatchlog(f.ctx, ":memory:")
 	requireOK(t, err)
 	t.Cleanup(func() { wl.Close() })
+	requireOK(t, wl.SetSite(f.ctx, "site.example", true)) // where the pages below play
 	f.h.Watchlog = wl
 	f.h.SetWatchlog(true)
 	return f, d
@@ -458,6 +459,87 @@ func TestWatchLinksWhatPlaysToAShow(t *testing.T) {
 	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing == nil, true)
 	requireEqual(t, *a.wait(t, "playing").(playingMsg).Playing, WatchPlaying{AnimeID: 2, Title: "Frieren 2", Episode: 6, Linked: true})
 	requireEqual(t, d.searched(), searches)
+}
+
+// A page on a site nobody said is an anime site or not is not matched to a
+// show, nor suggested; the room asks. On one said not to be, it is not
+// shown either.
+func TestWatchAsksAboutSite(t *testing.T) {
+	f, d := newWatchFixture(t)
+	alice, a := f.join(f.user("alice"))
+	f.r.Handle(f.ctx, alice, ClientMsg{Type: "watching", Watching: true})
+	guest, g := f.join(anon("guest"))
+	siteAnime := func(host string) (anime, known bool) {
+		anime, known, err := f.h.Watchlog.SiteAnime(f.ctx, host)
+		requireOK(t, err)
+		return anime, known
+	}
+
+	searches := d.searched()
+	page := playStatus{State: "playing", Source: "firefox", Length: 100, Title: "Lenin Episode 3 - History", URL: "https://www.history.example/videos/lenin-episode-3"}
+	for page.Time = 0; page.Time < 100; page.Time += watchBucket {
+		d.set(page)
+		f.r.checkPlayback(f.ctx)
+	}
+	requireEqual(t, *a.wait(t, "playing").(playingMsg).Playing, WatchPlaying{Title: "Lenin", Episode: 3, Site: "history.example"})
+	requireEqual(t, d.searched(), searches)
+	page.State = "stopped"
+	d.set(page)
+	f.r.checkPlayback(f.ctx)
+	requireEqual(t, a.count("watch"), 0)
+
+	// It is not: what plays there is not shown, now or later.
+	page.State, page.Time = "playing", 0
+	d.set(page)
+	f.r.checkPlayback(f.ctx)
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing == nil, true)
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing.Site, "history.example")
+	f.r.Handle(f.ctx, guest, ClientMsg{Type: "watch_site"})
+	requireEqual(t, g.wait(t, "error").(errorMsg).Message, "You are not allowed to do that.")
+	f.r.Handle(f.ctx, alice, ClientMsg{Type: "watch_site", Checked: false})
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing == nil, true)
+	anime, known := siteAnime("history.example")
+	requireEqual(t, [2]bool{anime, known}, [2]bool{false, true})
+	f.r.Handle(f.ctx, alice, ClientMsg{Type: "watch_site", Checked: true})
+	requireEqual(t, a.wait(t, "error").(errorMsg).Message, "No page of a site to ask about is playing.")
+	mines := a.count("watch_mine")
+	for page.Time = 0; page.Time < 100; page.Time += watchBucket {
+		page.Title, page.URL = "Lenin Episode 4 - History", "https://www.history.example/videos/lenin-episode-4"
+		d.set(page)
+		f.r.checkPlayback(f.ctx)
+	}
+	page.State = "stopped"
+	d.set(page)
+	f.r.checkPlayback(f.ctx)
+	requireEqual(t, len(unconsumed(a, "playing")), 0)
+	requireEqual(t, a.count("watch_mine"), mines)
+	requireEqual(t, a.count("watch"), 0)
+	requireEqual(t, d.searched(), searches)
+
+	// Another is: the page is matched as on any anime site, and so are the
+	// next ones there.
+	page = playStatus{State: "playing", Source: "firefox", Length: 100, Title: "Sousou no Frieren Episode 4", URL: "https://anime.example/watch/frieren-episode-4"}
+	d.set(page)
+	f.r.checkPlayback(f.ctx)
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing.Site, "anime.example")
+	f.r.Handle(f.ctx, alice, ClientMsg{Type: "watch_site", Checked: true})
+	requireEqual(t, *a.wait(t, "playing").(playingMsg).Playing, WatchPlaying{AnimeID: 1, Title: "Sousou no Frieren", Episode: 4})
+	anime, known = siteAnime("anime.example")
+	requireEqual(t, [2]bool{anime, known}, [2]bool{true, true})
+
+	// Saying which show a page is of makes its site an anime site too.
+	page.Title, page.URL = "Episode 1", "https://eu.stream.example/show/frieren-2-episode-1"
+	d.set(page)
+	f.r.checkPlayback(f.ctx)
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing == nil, true)
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing.Site, "eu.stream.example")
+	f.r.Handle(f.ctx, alice, ClientMsg{Type: "watch_link", AnimeID: 2})
+	requireEqual(t, *a.wait(t, "playing").(playingMsg).Playing, WatchPlaying{AnimeID: 2, Title: "Frieren 2", Episode: 1, Linked: true})
+	anime, known = siteAnime("eu.stream.example")
+	requireEqual(t, [2]bool{anime, known}, [2]bool{true, true})
+	got, err := f.h.Watchlog.Anime(f.ctx, 2)
+	requireOK(t, err)
+	requireEqual(t, got.WatchURL, "https://eu.stream.example/show/frieren-2-episode-{ep}")
 }
 
 func TestWatchMarksEarlierEpisodes(t *testing.T) {

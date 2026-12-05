@@ -96,6 +96,13 @@ type watching struct {
 	// (episode.Template); "" if it does not say the episode.
 	template string
 	pageURL  string // the page's address, if it is a web address
+	// site is the page's site where nobody said whether it is an anime
+	// site: the page is not matched to a show until someone says it is
+	// (answerPlayingSite). "" otherwise.
+	site string
+	// notAnime: the page's site is not an anime site. Nothing is shown of
+	// the page, or asked about it.
+	notAnime bool
 	length   int
 	seen     map[string]*viewer // by identity key
 	// marks is what people said ahead about marking it, "yes" or "no", by
@@ -129,10 +136,10 @@ type proposal struct {
 }
 
 func (w *watching) playing() *WatchPlaying {
-	if w == nil || !w.known {
+	if w == nil || !w.known || w.notAnime {
 		return nil
 	}
-	p := &WatchPlaying{Title: w.name.Title, Episode: w.name.Episode}
+	p := &WatchPlaying{Title: w.name.Title, Episode: w.name.Episode, Site: w.site}
 	if w.anime != nil {
 		p.AnimeID, p.Title, p.TitleEnglish, p.Linked = w.anime.ID, w.anime.Title, w.anime.TitleEnglish, w.linked
 	}
@@ -149,7 +156,7 @@ func (w *watching) share(v *viewer) float64 {
 
 // mineFor is where the episode stands for m; nil for who is not followed.
 func (w *watching) mineFor(m *member) *WatchMine {
-	if w == nil || !w.known || !tracked(m) {
+	if w == nil || !w.known || w.notAnime || !tracked(m) {
 		return nil
 	}
 	mine := &WatchMine{At: watchChecked, Length: w.length, Mark: "auto"}
@@ -416,17 +423,20 @@ func (r *Room) checkPlayback(ctx context.Context) {
 
 // startWatching follows a new file or page. One whose show neither AniList
 // nor an earlier episode knows is followed all the same: someone may say
-// which show it is (linkPlaying).
+// which show it is (linkPlaying). So is a web page on a site nobody said is
+// an anime site or not, without asking which show it is: someone may say
+// (answerPlayingSite). One on a site that is not is followed unseen.
 func (r *Room) startWatching(ctx context.Context, file, key string, name episode.Name, known, page bool) *watching {
 	w := &watching{file: file, key: key, name: name, known: known, page: page, seen: make(map[string]*viewer), marks: make(map[string]string)}
-	if w.known {
-		w.anime, w.linked = r.findAnime(ctx, w.name)
-	}
 	if page && known {
 		w.template = episode.Template(file, name.Episode)
 		if u, err := url.Parse(file); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
 			w.pageURL = file
+			w.site, w.notAnime = r.siteOf(ctx, file)
 		}
+	}
+	if w.known && w.site == "" && !w.notAnime {
+		w.anime, w.linked = r.findAnime(ctx, w.name)
 	}
 	// A show the name was linked to is the one this page plays: it is
 	// watched here now. AniList's guess waits until someone says yes.
@@ -441,10 +451,29 @@ func (r *Room) startWatching(ctx context.Context, file, key string, name episode
 		}
 	}
 	r.watch = w
-	if w.known {
+	if w.known && !w.notAnime {
 		r.sendPlayingLocked(w)
 	}
 	return w
+}
+
+// siteOf is what is known of the site of a page's address: unknown is the
+// site if nobody said whether it is an anime site, and notAnime whether it
+// was said not to be. Neither if it is one, or the list cannot be read.
+func (r *Room) siteOf(ctx context.Context, address string) (unknown string, notAnime bool) {
+	site := episode.Site(address)
+	if site == "" {
+		return "", false
+	}
+	anime, known, err := r.hub.Watchlog.SiteAnime(ctx, site)
+	if err != nil {
+		r.log.Warn("watchlog sites", "err", err)
+		return "", false
+	}
+	if !known {
+		return site, false
+	}
+	return "", !anime
 }
 
 // findAnime is the show a file name means: the one it was matched to
@@ -532,7 +561,7 @@ func (r *Room) endWatching(ctx context.Context) {
 		return
 	}
 	r.watch = nil
-	if w.known {
+	if w.known && !w.notAnime {
 		r.sendPlayingLocked(nil)
 	}
 	r.refused = refusal{key: w.key, at: time.Now()}
@@ -573,7 +602,7 @@ func (r *Room) dropWatching() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.watch != nil {
-		if r.watch.known {
+		if r.watch.known && !r.watch.notAnime {
 			r.sendPlayingLocked(nil)
 		}
 		r.watch = nil
@@ -735,7 +764,7 @@ func (r *Room) markPlaying(c *Client, mark string) error {
 	if !tracked(c.m) {
 		return ErrNotAllowed
 	}
-	if w == nil || !w.known {
+	if w == nil || !w.known || w.notAnime {
 		return &userError{"No episode is playing."}
 	}
 	switch mark {
@@ -813,11 +842,16 @@ func (r *Room) showByID(ctx context.Context, animeID int64) (*store.Anime, error
 func (r *Room) linkPlaying(ctx context.Context, c *Client, animeID int64) error {
 	r.mu.Lock()
 	allowed, key, w := tracked(c.m), c.m.key, r.watch
+	var site string
+	shown := w != nil && w.known && !w.notAnime
+	if w != nil {
+		site = w.site
+	}
 	r.mu.Unlock()
 	if !allowed {
 		return ErrNotAllowed
 	}
-	if w == nil || !w.known {
+	if !shown {
 		return &userError{"No episode is playing."}
 	}
 	if !r.showLimit.Allow(key) {
@@ -837,11 +871,64 @@ func (r *Room) linkPlaying(ctx context.Context, c *Client, animeID int64) error 
 			return err
 		}
 	}
+	// A page of a show is on an anime site.
+	if site != "" {
+		if err := r.hub.Watchlog.SetSite(ctx, site, true); err != nil {
+			return err
+		}
+	}
 	r.saveAddress(ctx, a.ID, w.template, w.pageURL, w.name.Episode)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.watch == w {
-		w.anime, w.linked = a, true
+		w.anime, w.linked, w.site = a, true, ""
+		r.sendPlayingLocked(w)
+	}
+	return nil
+}
+
+// answerPlayingSite says whether the site of the page playing, which the
+// room asks about, is an anime site (watch_site). One that is is matched
+// to the page's show as on any anime site; one that is not is no longer
+// asked about, and its pages are not shown. Anyone in the room with an
+// account that takes part in the watchlog may; admins change the answer.
+func (r *Room) answerPlayingSite(ctx context.Context, c *Client, anime bool) error {
+	r.mu.Lock()
+	allowed, key, w := tracked(c.m), c.m.key, r.watch
+	var site string
+	if w != nil && w.known {
+		site = w.site
+	}
+	r.mu.Unlock()
+	if !allowed {
+		return ErrNotAllowed
+	}
+	if site == "" {
+		return &userError{"No page of a site to ask about is playing."}
+	}
+	if !r.showLimit.Allow(key) {
+		return ErrRateLimited
+	}
+	if err := r.hub.Watchlog.SetSite(ctx, site, anime); err != nil {
+		return err
+	}
+	if !anime {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.watch == w && w.site != "" {
+			w.site, w.notAnime = "", true
+			r.sendPlayingLocked(w)
+		}
+		return nil
+	}
+	a, linked := r.findAnime(ctx, w.name)
+	if linked {
+		r.saveAddress(ctx, a.ID, w.template, w.pageURL, w.name.Episode)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.watch == w && w.site != "" {
+		w.anime, w.linked, w.site = a, linked, ""
 		r.sendPlayingLocked(w)
 	}
 	return nil

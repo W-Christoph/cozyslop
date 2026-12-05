@@ -58,6 +58,23 @@ function WatchPlayingBar() {
   )
 }
 
+// A page with an episode number on a site nobody said is an anime site or
+// not, quietly: whether it is one. Yes has it followed as on any anime site,
+// no leaves its pages alone from then on, for everyone. Only accounts are
+// asked; for others there is nothing.
+function WatchSiteAsk({ site }: { site: string }) {
+  const store = useRoomStore()
+  if (store.self.value?.anonymous !== false) return null
+  return (
+    <div class={styles.siteAsk} role="group" aria-label={`Is ${site} an anime site?`}
+      title="A video with an episode number plays here. On an anime site, the watchlog notes who watches it.">
+      <span class={styles.siteQuestion}>Is <strong>{site}</strong> an anime site?</span>
+      <button type="button" class={styles.siteAnswer} onClick={() => store.answerWatchSite(true)}>Yes</button>
+      <button type="button" class={styles.siteAnswer} onClick={() => store.answerWatchSite(false)}>No</button>
+    </div>
+  )
+}
+
 // The watchlog at the top of the chat: the bar of what plays and, once an
 // episode ended, under it and of a piece with it the question whether you
 // watched it. Everyone who saw some of it is asked about themselves alone,
@@ -70,8 +87,9 @@ export function WatchPanel({ bar }: { bar: boolean }) {
   const self = store.self.value
   const mine = proposal?.viewers.find((v) => v.key === self?.key)
   // Keyed: a new suggestion starts without the last one's show search open.
+  const site = store.watchPlaying.value?.site
   return <>
-    {bar && <WatchPlayingBar />}
+    {bar && (site ? <WatchSiteAsk site={site} /> : <WatchPlayingBar />)}
     {proposal && mine && !mine.answered && <WatchAsk key={proposal.id} proposal={proposal} viewer={mine} />}
   </>
 }

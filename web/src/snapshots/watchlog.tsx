@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'preact/hooks'
-import { watchlog, type Me, type WatchAnime, type WatchEntry, type WatchMode, type WatchRange, type Watchlog, type WatchWith } from '../api'
+import { watchlog, type Me, type WatchAnime, type WatchEntry, type WatchLink, type WatchMode, type WatchRange, type Watchlog, type WatchWith } from '../api'
 import { me, serverSettings } from '../app/state'
 import type { WatchMine, WatchPlaying, WatchProposal, WatchViewer } from '../room/protocol'
 import { RoomContext } from '../components/room/RoomContext'
@@ -8,8 +8,9 @@ import { WatchList } from '../components/watchlog/WatchList'
 import type { ListActions } from '../components/watchlog/WatchListLine'
 import { ShowDialog } from '../components/watchlog/ShowDialog'
 import { HistoryDays } from '../components/watchlog/WatchHistory'
-import { ResultsView } from '../components/watchlog/WatchResults'
+import { LinkView, ResultsView } from '../components/watchlog/WatchResults'
 import { AnimeSection } from '../components/settings/AnimeSection'
+import { AnimeSites } from '../components/admin/AnimeSites'
 import { fakeRoom, Variants, type Scene } from './scene'
 import styles from './Snapshots.module.css'
 
@@ -33,6 +34,8 @@ function Chat({ playing = null, proposal = null, mine = null, open }: { playing?
   return <div ref={box} class={styles.chat}><RoomContext.Provider value={room}><WatchPanel bar /></RoomContext.Provider></div>
 }
 const frieren: WatchPlaying = { animeId: 1, title: 'Sousou no Frieren', episode: 9, linked: true }
+// A video on a site that is not an anime site.
+const lenin: WatchPlaying = { animeId: 0, title: 'Lenin', episode: 3, linked: false, site: 'history.example' }
 const mine = (seen: number, mark: WatchMine['mark'] = 'auto'): WatchMine => ({ seen, at: 0.7, length: 24 * 60, mark })
 
 const episode: WatchProposal = {
@@ -110,7 +113,26 @@ const entries: WatchEntry[] = [
 // For the sheet, which asks the server itself.
 me.value = { username: 'me', nickname: 'Me' } as Me
 serverSettings.value = { ...serverSettings.value, watchlog: true }
-Object.assign(watchlog, { get: async () => log })
+Object.assign(watchlog, {
+  get: async () => log,
+  sites: async () => ['site.example', 'stream.example', 'eu.mirror.example', 'history.example'].sort()
+    .map((host, i) => ({ host, anime: host !== 'history.example', addedAt: now / 1000 - (i + 1) * 30 * day })),
+})
+
+// A pasted address of an episode's page, and the shows it may be: Frieren
+// is on my list already.
+const pasted = (change: Partial<WatchLink>): WatchLink => ({
+  title: 'sousou no frieren', episode: 1,
+  results: [
+    { ...show(1, 'Sousou no Frieren', { titleEnglish: 'Frieren: Beyond Journey’s End', episodes: 28 }), year: 2023 },
+    { ...show(21, 'Sousou no Frieren 2nd Season', { titleEnglish: 'Frieren: Beyond Journey’s End Season 2', nextEpisode: 4, nextAiringAt: now / 1000 + 2 * day }), year: 2026 },
+    { ...show(22, 'Sousou no Frieren: ●● no Mahou', { episodes: 10 }), year: 2024 },
+  ],
+  ...change,
+})
+const linkView = (link: WatchLink | null, error = '') => (
+  <LinkView link={link} searching={false} error={error} log={log} self="me" busy={false} onAdd={() => {}} onSave={() => {}} />
+)
 
 export const watchlogScenes: Scene[] = [
   {
@@ -142,6 +164,7 @@ export const watchlogScenes: Scene[] = [
         ['Said no', <Chat playing={frieren} mine={mine(0.74, 'no')} />],
         ['Not recognised', <Chat playing={{ animeId: 0, title: 'Some Show', episode: 3, linked: false }} mine={mine(0.3)} />],
         ['A long title', <Chat playing={{ ...frieren, title: 'Dungeon ni Deai wo Motomeru no wa Machigatteiru Darou ka', episode: 112 }} mine={mine(0.74)} />],
+        ['Site not known yet: is it an anime site?', <Chat playing={lenin} />],
         ['Nothing known about you yet', <Chat playing={frieren} />],
       ]} />
     ),
@@ -159,6 +182,7 @@ export const watchlogScenes: Scene[] = [
         ['Said yes at 12%', <Chat playing={frieren} mine={mine(0.12, 'yes')} open />],
         ['AniList’s guess', <Chat playing={{ ...frieren, linked: false }} mine={mine(0.3)} open />],
         ['Not recognised', <Chat playing={{ animeId: 0, title: 'Some Show', episode: 3, linked: false }} mine={mine(0.3)} open />],
+        ['AniList’s guess, not on your list', <Chat playing={{ ...frieren, animeId: 30, title: 'Kowloon Generic Romance', episode: 1, linked: false }} mine={mine(0.02)} open />],
       ]} />
     ),
   },
@@ -183,7 +207,27 @@ export const watchlogScenes: Scene[] = [
         found={[{ ...show(20, 'Dungeon ni Deai wo Motomeru no wa Machigatteiru Darou ka', { episodes: 13 }), titleEnglish: 'Is It Wrong to Try to Pick Up Girls in a Dungeon?', year: 2015 }]} />
     ),
   },
+  {
+    name: 'watch-link', about: 'An episode’s address pasted into the search: the shows it may be, to add with the address. Frieren is on your list.', width: 900, surface: 'page',
+    render: () => linkView(pasted({})),
+  },
+  {
+    name: 'watch-link-states', about: 'The same for an address without the episode, one AniList finds nothing for, and one that names no show.', width: 900, surface: 'page',
+    render: () => (
+      <Variants columns={1} items={[
+        ['No episode in the address', linkView(pasted({ title: 'the journeys end', episode: 0, results: pasted({}).results.slice(0, 1) }))],
+        ['Nothing found', linkView(pasted({ title: 'some podcast', results: [] }))],
+        ['No show in the address', linkView(null, 'The address does not say the show. Search for it by name, and set the address in its window.')],
+      ]} />
+    ),
+  },
+  {
+    name: 'watch-site-ask', about: 'A video with an episode number on a site nobody said is an anime site or not: the question, quietly, over the chat.', width: 340, surface: 'room',
+    render: () => <Chat playing={lenin} />,
+  },
+  { name: 'watch-link-phone', about: 'A pasted address on a phone.', width: 390, surface: 'page', render: () => linkView(pasted({})) },
   { name: 'settings-anime', about: 'Settings, Anime.', width: 760, surface: 'page', render: () => <AnimeSection /> },
+  { name: 'admin-anime-sites', about: 'Admin, server settings: the sites anime are watched on.', width: 760, surface: 'page', render: () => <AnimeSites /> },
   ...[
     { name: 'show-window', about: 'A show’s window, where it is watched learned from the room’s Firefox: the address can be changed here.', address: 'https://site.example/sousou-no-frieren-episode-{ep}' },
     { name: 'show-window-no-address', about: 'A show’s window before anyone watched it in Firefox: an episode’s page is pasted here.', address: '' },

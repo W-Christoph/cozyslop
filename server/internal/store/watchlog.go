@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -178,6 +179,67 @@ func (s *Watchlog) SetWatchURL(ctx context.Context, id int64, url string) error 
 // if the show is not on the watchlog.
 func (s *Watchlog) SetPage(ctx context.Context, id int64, url string, n int) error {
 	return execOne(ctx, s.db, "UPDATE anime SET page_url = ?, page_episode = ? WHERE id = ?", url, n, id)
+}
+
+// Site is a site said to be one anime are watched on, or not: a page of a
+// room's Firefox is matched to a show only on one that is
+// (migrations/watchlog/0007_sites.sql).
+type Site struct {
+	Host    string `json:"host"` // as episode.Site writes it
+	Anime   bool   `json:"anime"`
+	AddedAt int64  `json:"addedAt"` // when it was said
+}
+
+// ListSites returns the sites said to be anime sites or not, by host.
+func (s *Watchlog) ListSites(ctx context.Context) ([]Site, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT host, anime, added_at FROM watch_sites ORDER BY host")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Site{}
+	for rows.Next() {
+		var site Site
+		if err := rows.Scan(&site.Host, &site.Anime, &site.AddedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, site)
+	}
+	return out, rows.Err()
+}
+
+// SetSite says whether a site is an anime site. An anime site said to be
+// one again stays as it was.
+func (s *Watchlog) SetSite(ctx context.Context, host string, anime bool) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO watch_sites (host, anime, added_at) VALUES (?, ?, ?)
+		ON CONFLICT (host) DO UPDATE SET anime = excluded.anime, added_at = excluded.added_at WHERE anime != excluded.anime`,
+		host, anime, s.unix())
+	return err
+}
+
+// DeleteSite takes a site off the list. ErrNotFound if it is not on it.
+func (s *Watchlog) DeleteSite(ctx context.Context, host string) error {
+	return execOne(ctx, s.db, "DELETE FROM watch_sites WHERE host = ?", host)
+}
+
+// SiteAnime says whether a host is an anime site (anime), as said of it or
+// of the site it is a subdomain of, the most specific one: "eu.site.example"
+// is one with "site.example". known is false if nothing was said of either.
+func (s *Watchlog) SiteAnime(ctx context.Context, host string) (anime, known bool, err error) {
+	hosts := []any{host}
+	for rest := host; ; {
+		_, after, ok := strings.Cut(rest, ".")
+		if !ok || !strings.Contains(after, ".") {
+			break
+		}
+		hosts = append(hosts, after)
+		rest = after
+	}
+	err = s.db.QueryRowContext(ctx, "SELECT anime FROM watch_sites WHERE host IN (?"+strings.Repeat(", ?", len(hosts)-1)+") ORDER BY length(host) DESC LIMIT 1", hosts...).Scan(&anime)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return anime, err == nil, err
 }
 
 // AiringAnime returns the shows AniList may have news of: those whose

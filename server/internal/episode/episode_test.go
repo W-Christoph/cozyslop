@@ -63,6 +63,43 @@ func TestParsePage(t *testing.T) {
 	}
 }
 
+func TestParseLink(t *testing.T) {
+	for address, want := range map[string]Name{
+		"https://site.example/sousou-no-frieren-episode-5":                 {"sousou no frieren", 0, 5},
+		" https://site.example/anime/dandadan-season-2/ep-7 ":              {"dandadan", 2, 7},
+		"https://site.example/watch/frieren-18542?ep=107257":               {"frieren", 0, 0},
+		"https://stream.example/watch/G4VUQ1/the-journeys-end":             {"the journeys end", 0, 0},
+		"https://www.miruro.cx/watch/GSmujr7tGD1U1/witch-hat-atelier?ep=1": {"witch hat atelier", 0, 1},
+	} {
+		if got, ok := ParseLink(address); !ok || got != want {
+			t.Errorf("%q: got %+v %v, want %+v", address, got, ok, want)
+		}
+	}
+	for _, address := range []string{"https://site.example/watch/AbC123", "sousou-no-frieren-episode-5", "file:///home/neko/frieren-episode-5.mkv", ""} {
+		if got, ok := ParseLink(address); ok {
+			t.Errorf("%q: got %+v", address, got)
+		}
+	}
+}
+
+func TestSite(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://www.Miruro.cx/watch/abc?ep=1": "miruro.cx",
+		"http://site.example:8080/x":           "site.example",
+		"stream.example":                       "stream.example",
+		" WWW.stream.example/watch ":           "stream.example",
+		"https://a.b.site.example./":           "a.b.site.example",
+		"file:///home/neko/video.mkv":          "",
+		"about:blank":                          "",
+		"localhost":                            "",
+		"":                                     "",
+	} {
+		if got := Site(address); got != want {
+			t.Errorf("%q: got %q, want %q", address, got, want)
+		}
+	}
+}
+
 func TestAliasAndQuery(t *testing.T) {
 	n := Name{Title: "Kaiju No. 8", Season: 2, Episode: 1}
 	if n.Alias() != "kaiju no 8 s2" || n.Query() != "Kaiju No. 8 2" {

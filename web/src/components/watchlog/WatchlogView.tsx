@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { watchlog, type Me, type WatchAnime, type WatchEntry, type WatchMode, type WatchPerson, type WatchRange, type Watchlog } from '../../api'
+import { watchlog, type Me, type WatchAnime, type WatchEntry, type WatchLink, type WatchMode, type WatchPerson, type WatchRange, type Watchlog } from '../../api'
 import { Button } from '../Button'
 import { Modal } from '../Modal'
 import { Avatar } from '../ui/Avatar'
@@ -14,7 +14,7 @@ import { WatchList } from './WatchList'
 import type { ListActions } from './WatchListLine'
 import { ShowDialog } from './ShowDialog'
 import { WatchHistory } from './WatchHistory'
-import { WatchResults } from './WatchResults'
+import { isAddress, LinkResults, linkEpisode, WatchResults } from './WatchResults'
 import { WatchTable } from './WatchTable'
 import { titleOf } from './titles'
 import styles from './WatchlogView.module.css'
@@ -44,7 +44,8 @@ const key = (animeId: number, username: string) => `${animeId}:${username}`
 
 // The watchlog itself: my list (WatchList), what I watched (WatchHistory) and
 // every show (WatchTable), under one search for finding a show and adding
-// one (WatchResults). A show opens with everything to do about it
+// one (WatchResults), or one from an episode's address pasted there
+// (LinkResults). A show opens with everything to do about it
 // (ShowDialog). In a room (present is given) the list knows who is there,
 // and the show that plays comes first; it asks again when version changes. A
 // show's next episode opens in the room's Firefox (onPlay), or outside a
@@ -129,13 +130,15 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     }
   }
 
-  // Puts a show the search found on my list.
-  async function add(anime: WatchAnime, mode: 'planned' | 'following') {
+  // Puts a show the search found on my list; with the address pasted, where
+  // it is watched too.
+  async function add(anime: WatchAnime, mode: 'planned' | 'following', link?: WatchLink) {
     setError('')
     setRefreshing(true)
     try {
       if (!data?.anime.some((a) => a.id === anime.id)) await fetchShow(anime.id)
       await setFollow(anime.id, user.username, mode)
+      if (link) await setAddress(anime.id, text, linkEpisode(link))
       setSearch('')
     } catch (e) {
       fail(e)
@@ -211,9 +214,23 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
   }
 
   // Where a show is watched; what is wrong with it is the dialog's to say.
-  async function setAddress(animeId: number, url: string) {
-    const changed = await watchlog.setAddress(animeId, url)
+  async function setAddress(animeId: number, url: string, episode?: number) {
+    const changed = await watchlog.setAddress(animeId, url, episode)
     setData((d) => d && { ...d, anime: d.anime.map((a) => (a.id === animeId ? changed : a)) })
+  }
+
+  // The address pasted, for a show already on my list.
+  async function saveLink(anime: WatchAnime, link: WatchLink) {
+    setError('')
+    setRefreshing(true)
+    try {
+      await setAddress(anime.id, text, linkEpisode(link))
+      setSearch('')
+    } catch (e) {
+      fail(e)
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   async function unlink(alias: string) {
@@ -260,7 +277,7 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     <div class={styles.top}>
       <label class={styles.search}>
         <Icon name="search" size={16} />
-        <Input type="search" value={search} placeholder="Find a show, or add one…" aria-label="Find a show, or add one"
+        <Input type="search" value={search} placeholder="Find a show, add one, or paste a link…" aria-label="Find a show, add one, or paste an episode’s address"
           onInput={(e) => setSearch(e.currentTarget.value)} onKeyDown={(e) => {
             // Keys typed here are not the room's shortcuts.
             e.stopPropagation()
@@ -295,14 +312,18 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     {!data && !error && <Spinner label="Loading the watchlog…" />}
     {data && (
       <div id="watchlog-panel" class={styles.panel} role="tabpanel" aria-labelledby={`watchlog-tab-${tab}`}>
-        {text ? (
+        {isAddress(text) ? (
+          <LinkResults url={text} log={data} self={user.username} busy={refreshing} heading={heading}
+            onAdd={(anime, mode, link) => { void add(anime, mode, link) }}
+            onSave={(anime, link) => { void saveLink(anime, link) }} />
+        ) : text ? (
           <WatchResults text={text} log={data} people={people} self={user.username} here={here} busy={refreshing} heading={heading}
             onAdd={(anime, mode) => { void add(anime, mode) }} {...actions} />
         ) : tab === 'list' ? (mine ? (
           <WatchList log={data} people={people} self={user.username} here={here} playing={playing} heading={heading} {...actions} />
         ) : (
           <EmptyState icon="monitor" title="Your list is empty">
-            <p class={styles.confirm}>Find a show above to add it. What you watch in a room comes here by itself.</p>
+            <p class={styles.confirm}>Find a show above to add it, or paste the address of an episode’s page. What you watch in a room comes here by itself.</p>
           </EmptyState>
         )) : tab === 'history' ? (
           <WatchHistory anime={data.anime} people={people} version={`${String(version)} ${changes}`} heading={heading} onShow={actions.onShow}

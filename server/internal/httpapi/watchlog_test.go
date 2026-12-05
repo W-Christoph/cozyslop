@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -243,4 +244,59 @@ func TestWatchlog(t *testing.T) {
 	if len(log.Anime) != 0 || len(log.Progress) != 0 {
 		t.Fatalf("after delete: %+v", log)
 	}
+}
+
+// A pasted address of an episode's page: the show it may be, and where it
+// is watched, with its site on the list of anime sites; which admins change.
+func TestWatchlogLinksAndSites(t *testing.T) {
+	a := newWatchlogTest(t)
+	a.user("admin", true)
+	a.user("alice", false)
+	admin, alice := a.login("admin"), a.login("alice")
+	a.call(admin, "PUT", "/api/admin/settings", map[string]any{"message": "", "registration": "invite", "watchlog": true}, 200, nil)
+
+	type link struct {
+		Title   string
+		Episode int
+		Results []struct{ ID, Year int64 }
+	}
+	var got link
+	a.call(alice, "GET", "/api/watchlog/link?url="+url.QueryEscape("https://www.site.example/watch/sousou-no-frieren-episode-5"), nil, 200, &got)
+	if got.Title != "sousou no frieren" || got.Episode != 5 || len(got.Results) != 1 || got.Results[0].ID != 154587 || got.Results[0].Year != 2023 {
+		t.Fatalf("link: %+v", got)
+	}
+	a.call(alice, "GET", "/api/watchlog/link?url="+url.QueryEscape("https://stream.example/watch/G4VUQ1/the-journeys-end"), nil, 200, &got)
+	if got.Title != "the journeys end" || got.Episode != 0 {
+		t.Fatalf("link without episode: %+v", got)
+	}
+	a.error(alice, "GET", "/api/watchlog/link?url=frieren", nil, 400, "Paste the address of an episode's page.")
+	a.error(alice, "GET", "/api/watchlog/link?url="+url.QueryEscape("https://stream.example/watch/G4VUQ1"), nil, 400,
+		"The address does not say the show. Search for it by name, and set the address in its window.")
+
+	// Saved for episode 1, where the address does not say which.
+	a.call(alice, "POST", "/api/watchlog/anime", map[string]any{"id": 154587}, 200, nil)
+	var addressed store.Anime
+	a.call(alice, "PUT", "/api/watchlog/anime/154587/address", map[string]any{"url": "https://www.site.example/watch/sousou-no-frieren-episode-1"}, 200, &addressed)
+	a.call(alice, "PUT", "/api/watchlog/anime/154587/address", map[string]any{"url": "https://eu.stream.example/watch/G4VUQ1/the-journeys-end", "episode": 1}, 200, &addressed)
+	if addressed.WatchURL != "https://www.site.example/watch/sousou-no-frieren-episode-{ep}" || addressed.PageURL != "https://eu.stream.example/watch/G4VUQ1/the-journeys-end" || addressed.PageEpisode != 1 {
+		t.Fatalf("addressed: %+v", addressed)
+	}
+	a.error(alice, "PUT", "/api/watchlog/anime/154587/address", map[string]any{"url": "https://stream.example/x", "episode": 10000}, 400, "The show has no such episode.")
+	a.error(alice, "PUT", "/api/watchlog/anime/154587/address", map[string]any{"url": "frieren", "episode": 1}, 400, "Give the address of an episode's page, with {ep} where its number goes.")
+
+	// Their sites are anime sites now.
+	var sites []store.Site
+	a.error(alice, "GET", "/api/watchlog/sites", nil, 403, "Only admins can change the anime sites.")
+	a.error(alice, "POST", "/api/watchlog/sites", map[string]any{"host": "x.example"}, 403, "Only admins can change the anime sites.")
+	a.call(admin, "GET", "/api/watchlog/sites", nil, 200, &sites)
+	if len(sites) != 2 || sites[0].Host != "eu.stream.example" || sites[1].Host != "site.example" {
+		t.Fatalf("sites: %+v", sites)
+	}
+	a.call(admin, "POST", "/api/watchlog/sites", map[string]any{"host": " https://WWW.Anime.example/home "}, 200, &sites)
+	if len(sites) != 3 || sites[0].Host != "anime.example" {
+		t.Fatalf("added: %+v", sites)
+	}
+	a.error(admin, "POST", "/api/watchlog/sites", map[string]any{"host": "localhost"}, 400, "Give a site, such as site.example, or the address of a page on it.")
+	a.call(admin, "DELETE", "/api/watchlog/sites/anime.example", nil, 204, nil)
+	a.error(admin, "DELETE", "/api/watchlog/sites/anime.example", nil, 404, "That site is not on the list.")
 }

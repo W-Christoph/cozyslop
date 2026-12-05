@@ -230,6 +230,10 @@ export class RoomStore {
     this.socket.send({ type: 'watch_link', animeId })
   }
 
+  answerWatchSite(anime: boolean) {
+    this.socket.send({ type: 'watch_site', checked: anime })
+  }
+
   setWatchAnime(id: number, animeId: number) {
     this.socket.send({ type: 'watch_anime', id, animeId })
   }

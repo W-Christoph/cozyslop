@@ -133,16 +133,33 @@ export interface WatchEntry {
 // What plays under it is recognised as that show.
 export interface WatchAlias { alias: string; animeId: number }
 
+// What a pasted address of an episode's page says: the show's name as the
+// address writes it, the episode (0 if it does not say), and the shows it
+// may be, the one its name was linked to first.
+export interface WatchLink { title: string; episode: number; results: WatchAnime[] }
+
+// A site said to be one anime are watched on, or not: pages of a room's
+// Firefox are taken for episodes only on those that are, and the room asks
+// about those not listed.
+export interface WatchSite { host: string; anime: boolean; addedAt: number } // unix seconds, when it was said
+
 export interface Watchlog { anime: WatchAnime[]; people: WatchPerson[]; progress: WatchProgress[]; follows: WatchFollow[]; with: WatchWith[]; aliases: WatchAlias[] }
 
 export const watchlog = {
   get: () => api.get<Watchlog>('/api/watchlog'),
   search: (q: string) => api.get<WatchAnime[]>(`/api/watchlog/search?q=${encodeURIComponent(q)}`),
+  link: (url: string) => api.get<WatchLink>(`/api/watchlog/link?url=${encodeURIComponent(url)}`),
   add: (id: number) => api.post<WatchAnime>('/api/watchlog/anime', { id }),
   remove: (id: number) => api.del<void>(`/api/watchlog/anime/${id}`),
   // Where the show is watched: an episode's page, with {ep} for its number
-  // or not; "" for nowhere.
-  setAddress: (id: number, url: string) => api.put<WatchAnime>(`/api/watchlog/anime/${id}/address`, { url }),
+  // or not; "" for nowhere. With episode, that episode's page, whose
+  // address need not say which.
+  setAddress: (id: number, url: string, episode?: number) => api.put<WatchAnime>(`/api/watchlog/anime/${id}/address`, { url, episode }),
+  // The sites said to be anime sites, or not; admins only. Adding one makes
+  // it an anime site, removing one has the room ask again.
+  sites: () => api.get<WatchSite[]>('/api/watchlog/sites'),
+  addSite: (host: string) => api.post<WatchSite[]>('/api/watchlog/sites', { host }),
+  removeSite: (host: string) => api.del<void>(`/api/watchlog/sites/${encodeURIComponent(host)}`),
   unlink: (alias: string) => api.del<void>(`/api/watchlog/aliases/${encodeURIComponent(alias)}`),
   // Marks the episodes from..to as watched, or as not; answers what is
   // watched now.

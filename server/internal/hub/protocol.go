@@ -73,6 +73,10 @@ type WatchPlaying struct {
 	// Linked: the name was linked to the show before, by hand or by a saved
 	// suggestion. Otherwise the show is AniList's match, which may be wrong.
 	Linked bool `json:"linked"`
+	// Site is the site of a web page nobody said is an anime site or not:
+	// the page is not matched to a show (AnimeID 0) until someone says it
+	// is (watch_site). Pages of sites that are not are not sent at all.
+	Site string `json:"site,omitempty"`
 }
 
 // WatchProposal suggests marking an episode watched for the ticked viewers.
@@ -246,7 +250,7 @@ type ClientMsg struct {
 	Watching  bool   `json:"watching"`  // watching: the stream runs in this tab, with its picture
 	To        string `json:"to"`        // whisper: identity key
 	Name      string `json:"name"`      // file_delete, file_play: a file in the desktop's Downloads
-	Checked   bool   `json:"checked"`   // watch_answer
+	Checked   bool   `json:"checked"`   // watch_answer; watch_site: it is an anime site
 	Mark      string `json:"mark"`      // watch_mark: "auto", "yes" or "no"
 	Earlier   bool   `json:"earlier"`   // watch_earlier: mark the earlier episodes not marked too, with yes
 	Episode   int    `json:"episode"`   // watch_episode, watch_open

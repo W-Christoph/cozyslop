@@ -12,3 +12,4 @@
   .item { grid-template-columns: auto minmax(0, 1fr); }
   .acts { grid-column: 2; }
 }
+.said { margin-bottom: var(--space-3); }

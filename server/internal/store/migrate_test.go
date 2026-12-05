@@ -307,3 +307,47 @@ func TestMigrateWatchlogLists(t *testing.T) {
 		}
 	}
 }
+
+// Migration 0007 of the watchlog lists the sites of the addresses it knows.
+func TestMigrateWatchlogSites(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "watchlog.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"0001_init", "0002_follow", "0003_address_airing", "0004_last_page", "0005_lists", "0006_with_locked"} {
+		body, err := watchlogMigrations.ReadFile("migrations/watchlog/" + name + ".sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, string(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = db.ExecContext(ctx, `PRAGMA user_version = 6;
+		INSERT INTO anime (id, title, added_at, watch_url, page_url) VALUES
+		(1, 'A', 1, 'https://www.Site.example/a-episode-{ep}', ''),
+		(2, 'B', 1, 'https://site.example/watch/b?ep={ep}', 'https://stream.example:8443/watch/X1#t=3'),
+		(3, 'C', 1, 'http://other.example?ep={ep}', ''),
+		(4, 'D', 1, '', 'file:///home/neko/d.mkv'),
+		(5, 'E', 1, '', '')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s, err := OpenWatchlog(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.ListSites(ctx)
+	var hosts []string
+	for _, site := range got {
+		hosts = append(hosts, site.Host)
+	}
+	if err != nil || !reflect.DeepEqual(hosts, []string{"other.example", "site.example", "stream.example"}) {
+		t.Fatalf("sites: %v %v", err, hosts)
+	}
+}

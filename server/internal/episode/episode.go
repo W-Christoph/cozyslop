@@ -131,6 +131,40 @@ func ParsePage(title, address string) (n Name, ok bool) {
 	return n, true
 }
 
+// ParseLink reads the address of an episode's page alone, as it is pasted:
+// the show it names, and the episode if it says one (0 if not). ok is false
+// if it is not a web page's address or names no show.
+func ParseLink(address string) (n Name, ok bool) {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
+		return Name{}, false
+	}
+	slug, number := pageSlug(u)
+	n.setTitle(" " + slug)
+	n.Episode = number
+	return n, n.Title != ""
+}
+
+// Site is the site of a web page's address, as the watchlog lists anime
+// sites: its host in lower case, without "www."; "" if it is not a web
+// page's address. A site written without "https://" is read as one.
+func Site(address string) string {
+	address = strings.TrimSpace(address)
+	if !strings.Contains(address, "://") {
+		address = "https://" + address
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return ""
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	host = strings.TrimPrefix(host, "www.")
+	if !strings.Contains(host, ".") || strings.ContainsAny(host, " {}") {
+		return ""
+	}
+	return host
+}
+
 // pageSlug is the show an address names, as words, and the episode; "" and
 // 0 for what it does not say. Sites number episodes with "?ep=5" or in the
 // path; a longer number is an id of theirs.

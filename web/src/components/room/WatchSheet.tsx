@@ -12,8 +12,9 @@ export const seenPercent = (mine: WatchMine | null) => Math.floor((mine?.seen ??
 export const willMark = (mine: WatchMine) => mine.mark === 'yes' || (mine.mark === 'auto' && mine.seen >= mine.at)
 
 // About the episode that plays, for me: how much of it I saw and whether it
-// will be marked, to say so ahead; and the show on my list. Who said so is
-// not asked when it ends, and need not stay for it.
+// will be marked, to say so ahead; and the show on my list, which confirms
+// AniList's guess. Who said so is not asked when it ends, and need not stay
+// for it.
 export function WatchSheet({ playing, mine }: { playing: WatchPlaying; mine: WatchMine | null }) {
   const store = useRoomStore()
   const known = playing.animeId !== 0
@@ -37,7 +38,7 @@ export function WatchSheet({ playing, mine }: { playing: WatchPlaying; mine: Wat
       <Segments label={`Mark episode ${playing.episode}?`} value={mine.mark} main onPick={(m) => store.markWatch(m)}
         options={[['auto', `At ${percent(mine.at)}`], ['yes', 'Yes'], ['no', 'No']]} />
     </>}
-    {known && <SheetMode animeId={playing.animeId} />}
+    {known && <SheetMode animeId={playing.animeId} onConfirm={playing.linked ? undefined : () => store.linkWatch(playing.animeId)} />}
     {linking && !playing.linked && <AnimeSearch placeholder="Which show is it? Search AniList…" onPick={(anime) => { store.linkWatch(anime.id); setLinking(false) }} />}
     <div class={styles.sheetLine}>
       <button type="button" class={styles.link} onClick={() => { watchlogWanted.value = true }}>Open the watchlog</button>
@@ -49,8 +50,10 @@ export function WatchSheet({ playing, mine }: { playing: WatchPlaying; mine: Wat
   </>
 }
 
-// How the show that plays is on my list.
-function SheetMode({ animeId }: { animeId: number }) {
+// How the show that plays is on my list. Putting it there says AniList's
+// guess is right (onConfirm): its address is saved, to open its episodes
+// from the list later; dropping it does not.
+function SheetMode({ animeId, onConfirm }: { animeId: number; onConfirm?: () => void }) {
   const user = me.value
   const [mode, setMode] = useState<WatchMode | null>(null)
   const [error, setError] = useState('')
@@ -67,6 +70,7 @@ function SheetMode({ animeId }: { animeId: number }) {
   if (!user) return null
   // A show nobody has watched yet is not on the server until it is saved.
   async function pick(next: WatchMode) {
+    if (next !== 'dropped') onConfirm?.()
     const before = mode
     setMode(next)
     setError('')
@@ -83,7 +87,8 @@ function SheetMode({ animeId }: { animeId: number }) {
   }
   return <>
     <Segments label="This show" value={mode} disabled={onServer === null} onPick={(m) => { void pick(m) }}
-      options={[['following', 'Watching'], ['casual', 'Casually'], ['dropped', 'Drop']]} />
+      options={[['planned', 'Want to watch'], ['following', 'Watching'], ['casual', 'Casually'], ['dropped', 'Drop']]} />
+    {onConfirm && <span class={styles.muted}>Putting it on your list confirms the show and saves where it’s watched.</span>}
     {error && <span class={styles.error} role="alert">{error}</span>}
   </>
 }

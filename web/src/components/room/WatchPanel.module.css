@@ -56,3 +56,10 @@
 .no { min-height: 32px; padding: 4px 14px; border: 0; border-radius: var(--radius-sm); background: var(--color-message-bg); color: var(--color-text); font: 600 1em var(--font-ui); cursor: pointer; }
 .no:hover:not(:disabled) { background: var(--color-accent); }
 .no:disabled { opacity: 0.5; cursor: default; }
+
+/* Whether a page's site is an anime site: one quiet line. */
+.siteAsk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); padding: 4px var(--space-3); border-bottom: 1px solid var(--color-message-hover); color: var(--color-text-muted); font-size: 0.8em; }
+.siteQuestion { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.siteQuestion strong { font-weight: 600; }
+.siteAnswer { min-height: 22px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: var(--color-message-hover); color: var(--color-text); font: inherit; font-weight: 600; cursor: pointer; }
+.siteAnswer:hover { background: var(--color-accent); }

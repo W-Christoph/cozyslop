@@ -402,3 +402,45 @@ func TestWatchlogCompanionsLocked(t *testing.T) {
 	mark(16, me, tobi)
 	want("open again", map[int64]string{mika: WithNo, tobi: WithAuto})
 }
+
+// Sites: a subdomain is what its site is, unless something else was said
+// of it; a parent is not.
+func TestWatchlogSites(t *testing.T) {
+	ctx := context.Background()
+	s := newWatchlogWithShow(t)
+	for host, anime := range map[string]bool{"site.example": true, "stream.example": true, "old.site.example": false, "history.example": false} {
+		if err := s.SetSite(ctx, host, anime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Said again, an anime site keeps its time; changed, it has a new one.
+	before, err := s.ListSites(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSite(ctx, "site.example", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSite(ctx, "history.example", true); err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string][2]bool{
+		"site.example": {true, true}, "eu.cdn.site.example": {true, true}, "old.site.example": {false, true}, "a.old.site.example": {false, true},
+		"history.example": {true, true}, "example": {false, false}, "other.example": {false, false}, "mysite.example": {false, false},
+	} {
+		if anime, known, err := s.SiteAnime(ctx, host); err != nil || anime != want[0] || known != want[1] {
+			t.Errorf("%s: %v %v %v", host, anime, known, err)
+		}
+	}
+	if err := s.DeleteSite(ctx, "stream.example"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSite(ctx, "stream.example"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted twice: %v", err)
+	}
+	got, err := s.ListSites(ctx)
+	if err != nil || len(got) != 3 || got[0].Host != "history.example" || !got[0].Anime || got[0].AddedAt == before[0].AddedAt ||
+		got[1].Host != "old.site.example" || got[1].Anime || got[2].Host != "site.example" || got[2].AddedAt != before[2].AddedAt {
+		t.Fatalf("sites: %v %+v (before %+v)", err, got, before)
+	}
+}

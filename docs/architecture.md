@@ -185,6 +185,8 @@ along.
   unknown), cover_url, added_at. Shows on the watchlog.
 - `anime_aliases`: alias (a file name's title, normalised), anime_id. File
   names matched to a show before.
+- `watch_sites`: host (lower case, without `www.`), anime, added_at (when
+  it was said): sites said to be anime sites or not, below.
 - `watched_episodes`: (user_id, anime_id, episode) primary key, source
   (`manual` | `auto`), watched_at: one row for each episode someone has
   watched. Deleted with the show.
@@ -579,7 +581,17 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
   (`source: "firefox"`). The show and the episode come from those
   (`episode.ParsePage`): a title like `Watch Show Episode 5 English Sub -
   Site`, or an address like `/watch/<id>/show-name?ep=5` or
-  `/show-name-episode-5`. Only a spelled-out episode counts. The show is the one the
+  `/show-name-episode-5`. Only a spelled-out episode counts. A page counts
+  only on an anime site (`watch_sites`, or a subdomain of one; the most
+  specific entry decides). On a site nobody said anything about (a history
+  channel's "Lenin Episode 3") no show is looked for and nothing is
+  suggested; instead of the bar, accounts see one quiet line, "Is
+  history.example an anime site? Yes No" (`watch_site`). Yes looks for the
+  page's show; no leaves that site's pages alone from then on, for
+  everyone. Linking a page to a show, or setting a show's address, makes
+  its site an anime site too. Admins see the answers (Admin, Server
+  settings), add sites, and remove one to have rooms ask again. The list
+  started with the sites of the addresses known then. The show is the one the
   name was linked to before (`anime_aliases`), or AniList's match for it: a
   search for the name and, if that finds nothing (an address has `jojos`
   for "JoJo's"), for a few of its words, taking only a show whose title
@@ -636,7 +648,13 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
   `{ep}` where the episode's number goes (`episode.Template`: `?ep=5`, or
   `…/show-episode-5`): when a suggestion for it is saved, or someone links
   the page to the show, or at once for a page whose name was linked before.
-  Anyone on the watchlog can also set it in the show's window. The list
+  Anyone on the watchlog can also set it in the show's window, or paste an
+  episode's address into the watchlog's search (`GET /api/watchlog/link`:
+  the show it names, and AniList's shows for it) and add the show with it;
+  an address that does not say the episode is kept as episode 1's page.
+  Putting a show AniList guessed on one's list from the bar's sheet
+  ("This show": Want to watch, Watching, Casually) links the page to it
+  as well, so a show can be prepared by opening its first episode. The list
   then has "Open ep N": in a room, for who may use the remote, the play
   helper opens it in a new tab of the desktop's Firefox (`POST /open?url=`;
   `watch_open`, the address made by the server); on the Watchlog page in a

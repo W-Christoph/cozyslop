@@ -184,15 +184,78 @@ func (s *Server) searchAnime(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "AniList did not answer. Try again.")
 		return
 	}
-	type result struct {
-		*store.Anime
-		Year *int `json:"year"`
-	}
-	out := make([]result, len(found))
+	out := make([]searchResult, len(found))
 	for i, m := range found {
-		out[i] = result{m.Anime(), m.SeasonYear}
+		out[i] = searchResult{m.Anime(), m.SeasonYear}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// searchResult is a show AniList found, with the year it aired.
+type searchResult struct {
+	*store.Anime
+	Year *int `json:"year"`
+}
+
+// readLink reads the address of an episode's page that was pasted, for
+// adding its show (?url=): the show and episode it says, and the shows it
+// may be. The one its name was linked to comes first; then AniList's, for
+// the name, or else for a few of its words: an address leaves out the signs
+// between a title's letters, and AniList may find nothing for the whole.
+// Episode is 0 where the address does not say it.
+func (s *Server) readLink(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	address := strings.TrimSpace(r.URL.Query().Get("url"))
+	n, ok := episode.ParseLink(address)
+	if len(address) > 1000 || episode.Site(address) == "" {
+		writeError(w, http.StatusBadRequest, "Paste the address of an episode's page.")
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusBadRequest, "The address does not say the show. Search for it by name, and set the address in its window.")
+		return
+	}
+	if s.anilist == nil {
+		writeError(w, http.StatusServiceUnavailable, "AniList is not available.")
+		return
+	}
+	if !s.allowAniList(w, u) {
+		return
+	}
+	out := []searchResult{}
+	linked, err := s.watchlog.AnimeByAlias(r.Context(), n.Alias())
+	if err == nil {
+		out = append(out, searchResult{Anime: linked})
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.internalError(w, r, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(diag.WithCaller(r.Context(), "http_link", ""), 10*time.Second)
+	defer cancel()
+	queries := []string{n.Query()}
+	if words := strings.Fields(n.Title); len(words) >= 3 {
+		queries = append(queries, strings.Join(words[:2], " "), strings.Join(words[len(words)-2:], " "))
+	}
+	for _, q := range queries {
+		found, err := s.anilist.Search(ctx, q)
+		if err != nil {
+			s.log.Warn("anilist search", "err", err)
+			writeError(w, http.StatusBadGateway, "AniList did not answer. Try again.")
+			return
+		}
+		for _, m := range found {
+			if linked == nil || m.ID != linked.ID {
+				out = append(out, searchResult{m.Anime(), m.SeasonYear})
+			}
+		}
+		if len(found) > 0 {
+			break
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"title": n.Title, "episode": n.Episode, "results": out})
 }
 
 // addAnime puts an AniList show on the watchlog, or refreshes it.
@@ -238,30 +301,54 @@ func (s *Server) addAnime(w http.ResponseWriter, r *http.Request) {
 // a room: an episode's page with "{ep}" where its number goes ("{ep+1}"
 // where the site counts one more), or the page
 // of any episode where the address says which (".../show-episode-5",
-// "?ep=5"); "" for nowhere. Anyone on the watchlog, as rooms learn it
-// from whoever watches there.
+// "?ep=5"); "" for nowhere. With episode, the page of that episode: also
+// one whose address does not say it, which is then the only one known.
+// Anyone on the watchlog, as rooms learn it from whoever watches there. The
+// address's site goes on the list of anime sites.
 func (s *Server) setAnimeAddress(w http.ResponseWriter, r *http.Request) {
 	if s.watchlogUser(w, r) == nil {
 		return
 	}
 	var req struct {
-		URL string `json:"url"`
+		URL     string `json:"url"`
+		Episode int    `json:"episode"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	address := strings.TrimSpace(req.URL)
+	given := strings.TrimSpace(req.URL)
+	address := given
 	if !episode.IsTemplate(address) {
 		address = episode.TemplateOf(address)
 	} else if u, err := url.Parse(episode.Fill(address, 1)); err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "" {
 		address = ""
 	}
-	if strings.TrimSpace(req.URL) != "" && (address == "" || len(address) > 1000) {
+	// A page of one episode, whose address need not say which.
+	page := ""
+	if req.Episode != 0 {
+		if req.Episode < 1 || req.Episode > maxEpisode {
+			writeError(w, http.StatusBadRequest, "The show has no such episode.")
+			return
+		}
+		if u, err := url.Parse(given); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && !episode.IsTemplate(given) {
+			page = given
+		}
+	}
+	if given != "" && (address == "" && page == "" || len(given) > 1000) {
 		writeError(w, http.StatusBadRequest, "Give the address of an episode's page, with {ep} where its number goes.")
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	err := s.watchlog.SetWatchURL(r.Context(), id, address)
+	var err error
+	if address != "" || page == "" {
+		err = s.watchlog.SetWatchURL(r.Context(), id, address)
+	}
+	if err == nil && page != "" {
+		err = s.watchlog.SetPage(r.Context(), id, page, req.Episode)
+	}
+	if site := episode.Site(given); err == nil && site != "" {
+		err = s.watchlog.SetSite(r.Context(), site, true)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "That show is not on the watchlog.")
 		return
@@ -293,6 +380,78 @@ func (s *Server) deleteAnime(w http.ResponseWriter, r *http.Request) {
 	err := s.watchlog.DeleteAnime(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "That show is not on the watchlog.")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// getSites lists the sites said to be anime sites, or not: pages of a room's
+// Firefox are matched to shows only on those that are, and the room asks
+// about those not listed. Admins only, who change the list.
+func (s *Server) getSites(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	if !u.Admin {
+		writeError(w, http.StatusForbidden, "Only admins can change the anime sites.")
+		return
+	}
+	sites, err := s.watchlog.ListSites(r.Context())
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sites)
+}
+
+// addSite makes a site an anime site, also one said not to be: a host, or
+// an address on it. Admins only; rooms add what someone says of a site.
+func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	if !u.Admin {
+		writeError(w, http.StatusForbidden, "Only admins can change the anime sites.")
+		return
+	}
+	var req struct {
+		Host string `json:"host"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	site := episode.Site(req.Host)
+	if site == "" || len(site) > 253 {
+		writeError(w, http.StatusBadRequest, "Give a site, such as site.example, or the address of a page on it.")
+		return
+	}
+	if err := s.watchlog.SetSite(r.Context(), site, true); err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	s.getSites(w, r)
+}
+
+// deleteSite forgets what was said of a site: a room asks again whether it
+// is an anime site, and meanwhile matches its pages to no show. Admins only.
+func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
+	u := s.watchlogUser(w, r)
+	if u == nil {
+		return
+	}
+	if !u.Admin {
+		writeError(w, http.StatusForbidden, "Only admins can change the anime sites.")
+		return
+	}
+	err := s.watchlog.DeleteSite(r.Context(), r.PathValue("host"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That site is not on the list.")
 		return
 	}
 	if err != nil {

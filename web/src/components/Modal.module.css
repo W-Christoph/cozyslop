@@ -1,4 +1,7 @@
-.modal { display: flex; flex-direction: column; width: 100%; max-height: calc(100dvh - 2 * var(--space-4)); }
+/* As tall as the dimmed page around it (Dialog) at most, not the viewport:
+   in fullscreen that may not be what is shown, and the whole window would
+   scroll instead of its content. */
+.modal { display: flex; flex-direction: column; width: 100%; max-height: 100%; }
 .sm { max-width: 440px; }
 .md { max-width: 600px; }
 .lg { max-width: 860px; }
@@ -26,6 +29,6 @@
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 @media (max-width: 640px) {
-  .modal { max-width: none; min-height: 100dvh; max-height: none; }
+  .modal { max-width: none; min-height: 100%; max-height: none; }
   .footer { border-radius: 0; margin-top: auto; }
 }

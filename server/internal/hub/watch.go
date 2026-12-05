@@ -387,8 +387,11 @@ func (r *Room) checkPlayback(ctx context.Context) {
 	r.mu.Unlock()
 	switch {
 	case st.State == "paused":
-		if w != nil && w.key == key && st.Source == "firefox" && st.Length > 0 &&
-			float64(st.Time) >= watchEnding*float64(st.Length) {
+		// Paused near its end it is over. Something else that is paused
+		// means this was closed: the helper says the next player Firefox or
+		// VLC has, another tab's video, say.
+		if w != nil && (w.key != key || st.Source == "firefox" && st.Length > 0 &&
+			float64(st.Time) >= watchEnding*float64(st.Length)) {
 			r.endWatching(ctx)
 		}
 		return
@@ -991,7 +994,14 @@ func (r *Room) openEpisode(ctx context.Context, c *Client, animeID int64, n int)
 	if r.openURL == "" {
 		return &userError{"This room's desktop cannot open pages."}
 	}
-	status, err := r.postHelper(ctx, r.openURL+"?url="+url.QueryEscape(address))
+	// A tab with another episode of the show gets this one instead.
+	query := url.Values{"url": {address}}
+	for _, same := range []string{a.WatchURL, a.PageURL} {
+		if same != "" {
+			query.Add("same", same)
+		}
+	}
+	status, err := r.postHelper(ctx, r.openURL+"?"+query.Encode())
 	switch {
 	case err != nil || status == http.StatusNotFound:
 		// Restarting, or a room image from before /open.

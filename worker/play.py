@@ -8,8 +8,12 @@ web interface, which only listens on this machine and wants a password made
 up for each VLC. While that VLC plays nothing it says what Firefox plays
 instead, as Firefox tells the desktop's media keys (MPRIS, on the session
 bus): the page's title and address, not a file. POST /open?url=<address>
-opens a web page in a new tab of the desktop's Firefox, for the watchlog's
-"open the next episode".
+opens a web page in the desktop's Firefox, for the watchlog's "open the next
+episode": in the tab that has it already, or in one that has another
+episode of its show (same=, addresses with {ep} for the number, or of a
+page), or else in a new tab. Firefox does that itself (firefox/mozilla.cfg):
+it waits for the pages to open (GET /opening). One that does not (yet) is
+handed the page on its command line, for a new tab.
 
 supervisord runs this as the desktop's user: VLC has to open on their
 desktop, and whoever holds the remote can start it by hand anyway. Every
@@ -37,6 +41,13 @@ VLC_PORT = 8084  # VLC's web interface, on 127.0.0.1 only
 lock = threading.Lock()
 player = None  # the VLC started last, replaced by the next one
 password = ""  # of its web interface
+
+# Pages for Firefox to open, oldest first, while it waits for them.
+pages = threading.Condition()
+pending = []  # {"url", "same", "taken": threading.Event}
+waiting = 0  # Firefox's requests waiting now
+OPEN_WAIT = 10  # seconds a request of Firefox's waits before it asks again
+TAKE_WAIT = 3  # seconds a page waits for Firefox before the command line
 
 
 def path_of(name):
@@ -85,19 +96,50 @@ def firefox_running():
     return False
 
 
-def open_page(address):
-    """Opens address, a web page's, in a new tab of the Firefox supervisord
-    runs: a second Firefox with its profile hands it over and exits. Without
-    that Firefox up it would stay, holding the profile, and is not started.
-    "bad" if it is not a web page's address, "down" if Firefox is not up."""
+def open_page(address, same=()):
+    """Opens address, a web page's, in the Firefox supervisord runs: Firefox
+    itself, while it waits for pages (next_page), in the tab that has it or
+    another episode of the show (same); or else in a new tab, as a second
+    Firefox with its profile hands it over and exits. Without that Firefox up
+    it would stay, holding the profile, and is not started. "bad" if it is
+    not a web page's address, "down" if Firefox is not up."""
     parts = urlsplit(address)
     if parts.scheme not in ("http", "https") or not parts.netloc or len(address) > 2000:
         return "bad"
     if not firefox_running():
         return "down"
+    page = {"url": address, "same": [s for s in same if 0 < len(s) <= 2000][:4], "taken": threading.Event()}
+    with pages:
+        queued = waiting > 0
+        if queued:
+            pending.append(page)
+            pages.notify_all()
+    if queued:
+        page["taken"].wait(TAKE_WAIT)
+        with pages:
+            if page["taken"].is_set():
+                return "opened"
+            pending.remove(page)  # Firefox did not come for it
     subprocess.run(["firefox", "-P", "default", "--new-tab", address],
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
     return "opened"
+
+
+def next_page():
+    """The page Firefox is to open next, waiting for one up to OPEN_WAIT
+    seconds; None if none came."""
+    global waiting
+    with pages:
+        waiting += 1
+        try:
+            pages.wait_for(lambda: pending, timeout=OPEN_WAIT)
+            if not pending:
+                return None
+            page = pending.pop(0)
+            page["taken"].set()  # with the lock: open_page looks at both
+        finally:
+            waiting -= 1
+    return {"url": page["url"], "same": page["same"]}
 
 
 def status():
@@ -204,10 +246,14 @@ class Handler(BaseHTTPRequestHandler):
         return TOKEN and hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode())
 
     def do_GET(self):
-        if urlsplit(self.path).path != "/status":
+        path = urlsplit(self.path).path
+        if path not in ("/status", "/opening"):
             return self.answer(404, "Unknown action.")
         if not self.allowed():
             return self.answer(403, "Not allowed.")
+        if path == "/opening":
+            page = next_page()
+            return self.answer(200, json.dumps(page), "application/json") if page else self.answer(204, "")
         self.answer(200, json.dumps(status()), "application/json")
 
     def do_POST(self):
@@ -217,8 +263,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.answer(403, "Not allowed.")
         if url.path == "/open":
+            query = parse_qs(url.query)
             try:
-                result = open_page(parse_qs(url.query).get("url", [""])[0])
+                result = open_page(query.get("url", [""])[0], query.get("same", []))
             except (OSError, subprocess.TimeoutExpired) as e:
                 return self.answer(500, getattr(e, "strerror", None) or "Failed.")
             if result == "bad":

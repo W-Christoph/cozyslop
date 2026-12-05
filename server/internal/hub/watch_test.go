@@ -20,6 +20,7 @@ type fakeDesktop struct {
 	status   playStatus
 	searches int
 	opened   []string // the pages /open was asked to open
+	same     []string // and the addresses of their shows, of the last one
 }
 
 func (d *fakeDesktop) set(st playStatus) { d.mu.Lock(); d.status = st; d.mu.Unlock() }
@@ -38,6 +39,7 @@ func newWatchFixture(t *testing.T) (*fixture, *fakeDesktop) {
 		defer d.mu.Unlock()
 		if r.URL.Path == "/open" && r.Method == http.MethodPost {
 			d.opened = append(d.opened, r.URL.Query().Get("url"))
+			d.same = r.URL.Query()["same"]
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -397,6 +399,17 @@ func TestWatchFollowsFirefox(t *testing.T) {
 	f.r.checkPlayback(f.ctx)
 	requireEqual(t, d.searched(), searches)
 	requireEqual(t, f.progress()["alice"], "5")
+
+	// Its tab closed, Firefox says what another tab has, paused: this
+	// episode is over.
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing == nil, true) // episode 5's end
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing.Episode, 6)
+	d.set(playStatus{State: "paused", Source: "firefox", Time: 10, Length: 100, Title: "A Trailer", URL: "https://elsewhere.example/trailer"})
+	f.r.checkPlayback(f.ctx)
+	requireEqual(t, a.wait(t, "playing").(playingMsg).Playing == nil, true)
+	f.r.mu.Lock()
+	requireEqual(t, f.r.watch == nil, true)
+	f.r.mu.Unlock()
 }
 
 func TestWatchFindsShowSpelledWithoutSigns(t *testing.T) {
@@ -611,6 +624,10 @@ func TestWatchOpensEpisodeWhereItPlayed(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	requireEqual(t, opened(), "https://site.example/sousou-no-frieren-episode-6")
+	// A tab with another episode of the show gets this one.
+	d.mu.Lock()
+	requireEqual(t, strings.Join(d.same, " "), "https://site.example/sousou-no-frieren-episode-{ep} https://site.example/sousou-no-frieren-episode-5")
+	d.mu.Unlock()
 
 	// A show nobody watched in Firefox has no address.
 	requireOK(t, f.h.Watchlog.SaveAnime(f.ctx, &store.Anime{ID: 2, Title: "Frieren 2"}))

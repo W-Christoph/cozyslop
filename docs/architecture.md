@@ -619,7 +619,8 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
 - The episode ends when VLC stops, plays another file, or the helper does not
   answer three times; in Firefox when the tab closes or plays another
   episode, or is paused in the last tenth of the video (a page keeps a
-  video that is over, paused). Everyone who saw at least 20% of it is asked
+  video that is over, paused). Something else that is paused ends it too:
+  with the tab closed, Firefox says what another tab has. Everyone who saw at least 20% of it is asked
   whether they watched it, and sees only their own share: from 70% the
   answer is yes unless they say no (skipping the opening and the ending
   must not cost the tick), below it no unless they say yes. Admins are
@@ -656,11 +657,16 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
   ("This show": Want to watch, Watching, Casually) links the page to it
   as well, so a show can be prepared by opening its first episode. The list
   then has "Open ep N": in a room, for who may use the remote, the play
-  helper opens it in a new tab of the desktop's Firefox (`POST /open?url=`;
-  `watch_open`, the address made by the server); on the Watchlog page in a
-  tab of one's own browser. Firefox runs without `--no-remote` for this: a
-  second `firefox -P default --new-tab` hands the page to it. The helper
-  starts none while that Firefox is down, as it would keep the profile.
+  helper opens it in the desktop's Firefox (`POST /open?url=&same=`;
+  `watch_open`, the address made by the server, `same` the show's address
+  and page); on the Watchlog page in a tab of one's own browser. Firefox's
+  startup script (`worker/firefox/mozilla.cfg`) asks the helper for pages
+  (`GET /opening`, with the room's token) and shows one in the tab that has
+  it, or in a tab with another episode of the show instead of that, or in a
+  new tab. A Firefox that does not ask gets it the old way: Firefox runs
+  without `--no-remote`, and a second `firefox -P default --new-tab` hands
+  the page to it. The helper starts none while that Firefox is down, as it
+  would keep the profile.
 - AniList's next episode to air and its time are kept with each show
   (`next_episode`, `next_airing_at`). The server asks AniList again about
   the shows that still air (length unknown, or an episode announced) every

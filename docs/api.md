@@ -369,8 +369,8 @@ plays, remembered for the name it goes by; `error` "No episode is playing."
 without one); others get `error` "You are not allowed to do that.". Those
 of them with the remote right (and the remote, where the room respects who
 holds it) send `{"type":"watch_open","animeId":…,"episode":8}`: the
-episode opens in a new tab of the desktop's Firefox, at the show's
-`watchUrl` (`error` for a show without one, or a desktop that cannot). A
+episode opens in the desktop's Firefox, at the show's `watchUrl`: in
+the tab that has it or another of the show's episodes, else in a new tab (`error` for a show without one, or a desktop that cannot). A
 suggestion that is gone is `error` "That suggestion is gone.".
 An unknown room upgrades successfully, sends
 `{"type":"kicked","reason":"not_found"}`, then closes with code 4000.

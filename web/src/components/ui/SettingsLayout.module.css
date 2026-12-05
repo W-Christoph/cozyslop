@@ -1,4 +1,6 @@
-.window { width: min(1240px, 100%); height: min(780px, calc(100dvh - 2 * var(--space-4))); overflow: hidden; }
+/* In a window (Dialog): sized by the dimmed page around it, not by the
+   viewport, which in fullscreen may not be what is shown. */
+.window { width: min(1240px, 100%); height: min(780px, 100%); overflow: hidden; }
 .layout { display: flex; height: 100%; min-height: 0; }
 .nav {
   flex: 0 0 232px;
@@ -56,10 +58,10 @@
 .page .content { padding-top: var(--space-6); }
 
 @media (max-width: 640px) {
-  .window.window { height: 100dvh; }
+  .window.window { height: 100%; }
 }
 @media (max-width: 780px) {
-  .window { height: calc(100dvh - 2 * var(--space-4)); }
+  .window { height: 100%; }
   .layout { flex-direction: column; }
   .nav { flex: none; padding: var(--space-2); border-right: 0; border-bottom: 1px solid var(--border); }
   .navHeader, .groupLabel { display: none; }

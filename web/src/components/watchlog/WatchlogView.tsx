@@ -49,13 +49,16 @@ const key = (animeId: number, username: string) => `${animeId}:${username}`
 // (ShowDialog). In a room (present is given) the list knows who is there,
 // and the show that plays comes first; it asks again when version changes. A
 // show's next episode opens in the room's Firefox (onPlay), or outside a
-// room in a tab.
-export function WatchlogView({ user, present, playing, version, onPlay }: {
+// room in a tab. With a focus only that show's window is shown, and closing
+// it closes the view (onClose).
+export function WatchlogView({ user, present, playing, version, onPlay, focus, onClose }: {
   user: Me
   present?: WatchPerson[] // the accounts in the room
   playing?: number // the anime the room is watching
   version?: unknown
   onPlay?: (anime: WatchAnime, episode: number) => void // in a room, for who may use the remote
+  focus?: { animeId: number }
+  onClose?: () => void
 }) {
   const [data, setData] = useState<Watchlog | null>(null)
   const [error, setError] = useState('')
@@ -63,7 +66,7 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
   const tab = chosen === 'all' && !user.admin ? 'list' : chosen
   const [search, setSearch] = useState('')
   const text = search.trim()
-  const [show, setShow] = useState<number | null>(null) // the show that is open
+  const [show, setShow] = useState<number | null>(focus?.animeId ?? null) // the show that is open
   const [refreshing, setRefreshing] = useState(false)
   const [removing, setRemoving] = useState<{ anime: WatchAnime; everyone: boolean } | null>(null)
   // Whose episodes of which show are open.
@@ -76,6 +79,17 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
     watchlog.get().then((d) => { if (current) setData(d) }).catch((e) => { if (current) fail(e) })
     return () => { current = false }
   }, [user.username, version])
+
+  // A show nobody has watched yet is not on the server until it is saved:
+  // its window needs it.
+  const missing = !!focus && !!data && !data.anime.some((a) => a.id === focus.animeId)
+  useEffect(() => {
+    if (missing) fetchShow(focus!.animeId).catch(fail)
+  }, [missing])
+  // Its window closed, so does the view.
+  useEffect(() => {
+    if (focus && show === null && detail === null && removing === null) onClose?.()
+  }, [show, detail, removing])
 
   // Everyone with a list or in the room, and me; me first.
   const people = useMemo(() => {
@@ -273,6 +287,45 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
   const heading = present ? 'h3' : 'h2' // in a window, whose title is h2
   const mine = data?.follows.some((f) => f.username === user.username)
   const shownTabs = tabs.filter((t) => t.id !== 'all' || user.admin)
+  const dialogs = <>
+    {shown && data && (
+      <ShowDialog anime={shown} self={user.username} playing={shown.id === playing} busy={refreshing}
+        people={people.filter((p) => p.username === user.username || modeOf(shown.id, p.username) !== null)}
+        watchedOf={(u) => watchedOf(shown.id, u)} modeOf={(u) => modeOf(shown.id, u)} mayChange={mayChange}
+        mayRemove={user.admin}
+        names={data.aliases.filter((l) => l.animeId === shown.id).map((l) => l.alias)} onUnlink={user.admin ? (alias) => { void unlink(alias) } : undefined}
+        onEpisodes={(person) => episodesOf(shown, person)} onSet={(u, episode) => { void setWatched(shown.id, u, episode, episode, true) }}
+        onFollow={(u, mode) => { void setFollow(shown.id, u, mode) }} onAddress={(url) => setAddress(shown.id, url)}
+        links={!present} onPlay={onPlay ? (episode) => onPlay(shown, episode) : undefined} onRefresh={() => { void refresh(shown.id) }}
+        onRemove={() => setRemoving({ anime: shown, everyone: true })} onClose={() => setShow(null)} />
+    )}
+    {detailAnime && detailPerson && (
+      <EpisodesDialog anime={detailAnime} person={detailPerson} self={detailPerson.username === user.username}
+        watched={watchedOf(detailAnime.id, detailPerson.username)} editable={mayChange(detailPerson.username)}
+        mode={modeOf(detailAnime.id, detailPerson.username)} onFollow={(mode) => { void setFollow(detailAnime.id, detailPerson.username, mode) }}
+        onSet={(from, to, watched) => { void setWatched(detailAnime.id, detailPerson.username, from, to, watched) }}
+        onClose={() => setDetail(null)} />
+    )}
+    {removing && (
+      <Modal title={removing.everyone ? 'Remove show for everyone' : 'Remove from my list'} size="sm" onClose={() => setRemoving(null)} footer={<>
+        <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
+        <Button variant="danger" onClick={() => { void remove(removing.anime, removing.everyone) }}>Remove</Button>
+      </>}>
+        <p class={styles.confirm}>{removing.everyone
+          ? <>Remove <strong>{titleOf(removing.anime)}</strong> from everyone’s list, with their progress in it? This cannot be undone.</>
+          : <>Remove <strong>{titleOf(removing.anime)}</strong> from your list, with the episodes you watched? This cannot be undone. To keep those, drop it instead.</>}</p>
+      </Modal>
+    )}
+  </>
+  // Until the show is there, or what kept it from being.
+  if (focus) return <>
+    {!shown && !detailAnime && (
+      <Modal title="Watchlog" size="sm" onClose={() => onClose?.()}>
+        {error ? <Notice tone="error">{error}</Notice> : <Spinner label="Loading the show…" />}
+      </Modal>
+    )}
+    {dialogs}
+  </>
   return <>
     <div class={styles.top}>
       <label class={styles.search}>
@@ -334,33 +387,6 @@ export function WatchlogView({ user, present, playing, version, onPlay }: {
         )}
       </div>
     )}
-    {shown && data && (
-      <ShowDialog anime={shown} self={user.username} playing={shown.id === playing} busy={refreshing}
-        people={people.filter((p) => p.username === user.username || modeOf(shown.id, p.username) !== null)}
-        watchedOf={(u) => watchedOf(shown.id, u)} modeOf={(u) => modeOf(shown.id, u)} mayChange={mayChange}
-        mayRemove={user.admin}
-        names={data.aliases.filter((l) => l.animeId === shown.id).map((l) => l.alias)} onUnlink={user.admin ? (alias) => { void unlink(alias) } : undefined}
-        onEpisodes={(person) => episodesOf(shown, person)} onSet={(u, episode) => { void setWatched(shown.id, u, episode, episode, true) }}
-        onFollow={(u, mode) => { void setFollow(shown.id, u, mode) }} onAddress={(url) => setAddress(shown.id, url)}
-        links={!present} onPlay={onPlay ? (episode) => onPlay(shown, episode) : undefined} onRefresh={() => { void refresh(shown.id) }}
-        onRemove={() => setRemoving({ anime: shown, everyone: true })} onClose={() => setShow(null)} />
-    )}
-    {detailAnime && detailPerson && (
-      <EpisodesDialog anime={detailAnime} person={detailPerson} self={detailPerson.username === user.username}
-        watched={watchedOf(detailAnime.id, detailPerson.username)} editable={mayChange(detailPerson.username)}
-        mode={modeOf(detailAnime.id, detailPerson.username)} onFollow={(mode) => { void setFollow(detailAnime.id, detailPerson.username, mode) }}
-        onSet={(from, to, watched) => { void setWatched(detailAnime.id, detailPerson.username, from, to, watched) }}
-        onClose={() => setDetail(null)} />
-    )}
-    {removing && (
-      <Modal title={removing.everyone ? 'Remove show for everyone' : 'Remove from my list'} size="sm" onClose={() => setRemoving(null)} footer={<>
-        <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
-        <Button variant="danger" onClick={() => { void remove(removing.anime, removing.everyone) }}>Remove</Button>
-      </>}>
-        <p class={styles.confirm}>{removing.everyone
-          ? <>Remove <strong>{titleOf(removing.anime)}</strong> from everyone’s list, with their progress in it? This cannot be undone.</>
-          : <>Remove <strong>{titleOf(removing.anime)}</strong> from your list, with the episodes you watched? This cannot be undone. To keep those, drop it instead.</>}</p>
-      </Modal>
-    )}
+    {dialogs}
   </>
 }

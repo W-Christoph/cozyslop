@@ -8,7 +8,7 @@ import { Controls } from '../components/room/Controls'
 import { FilesWindow } from '../components/room/FilesWindow'
 import { WatchlogWindow } from '../components/room/WatchlogWindow'
 import { KickedScreen } from '../components/room/KickedScreen'
-import { RoomContext, useRoomStore, watchlogWanted } from '../components/room/RoomContext'
+import { RoomContext, useRoomStore, watchlogWanted, type WatchlogFocus } from '../components/room/RoomContext'
 import { Sidebar } from '../components/room/Sidebar'
 import { PeoplePanel } from '../components/room/PeoplePanel'
 import { RoomSettingsWindow } from '../components/room/admin/RoomSettingsWindow'
@@ -55,6 +55,8 @@ export function RoomPage() {
   // Windows over the room: the desktop's files, the room's settings and the
   // watchlog.
   const [roomWindow, setRoomWindow] = useState<RoomWindow | null>(null)
+  // The watchlog's window as one show's.
+  const [watchFocus, setWatchFocus] = useState<WatchlogFocus | null>(null)
   const personalSettings = settingsOpen.value !== null
   const [hover, setHover] = useState<HoverName | null>(null)
   const wasConnected = useRef(false)
@@ -84,7 +86,8 @@ export function RoomPage() {
   // down as the user strip under it folds away; the buttons on go beside it, under
   // the chat's column (if it was open). Phones keep their chat under a bar.
   const stage = chatView && !phone
-  const chatShown = chatOpen || chatView
+  // Upright on a phone the chat fills what is under the stream: it stays.
+  const chatShown = chatOpen || chatView || (phone && !fullscreen)
   const unreadChat = useUnreadChat(chatShown)
   useEffect(() => {
     if ((!admin && roomWindow === 'settings') || (!files && roomWindow === 'files') || (!watchlog && roomWindow === 'watchlog')) setRoomWindow(null)
@@ -92,8 +95,10 @@ export function RoomPage() {
   const wanted = watchlogWanted.value
   useEffect(() => {
     if (!wanted) return
-    watchlogWanted.value = false
-    if (watchlog) setRoomWindow('watchlog')
+    watchlogWanted.value = null
+    if (!watchlog) return
+    setWatchFocus(wanted)
+    setRoomWindow('watchlog')
   }, [wanted, watchlog])
   useEffect(() => { store.setAudioOnly(audioOnly) }, [store, audioOnly])
   useEffect(() => { store.neko.setStreamBuffer(streamBuffer) }, [store, streamBuffer])
@@ -111,7 +116,8 @@ export function RoomPage() {
       requestAnimationFrame(() => page.current?.querySelector<HTMLTextAreaElement>('textarea[aria-label="Chat message"]')?.focus())
     },
   })
-  const closeWindow = () => { setRoomWindow(null); wake() }
+  const closeWindow = () => { setRoomWindow(null); setWatchFocus(null); wake() }
+  const openWindow = (next: RoomWindow) => { setRoomWindow(next); setWatchFocus(null) }
   if (store.kicked.value) return <>
     <KickedScreen />
     {personalSettings && <SettingsDialog />}
@@ -134,7 +140,7 @@ export function RoomPage() {
         <div class={styles.toolbar} data-remote-passthrough={fullscreen || undefined}>
           <Controls fullscreen={fullscreen} userlistHidden={userlistHidden} chatOpen={chatOpen} chatView={chatView} unreadChat={unreadChat} window={roomWindow} watchlog={watchlog}
             onToggleUsers={() => setUserlistHidden((value) => !value)} onPersonalSettings={() => { settingsOpen.value = 'appearance' }}
-            onChat={setChatOpen} onWindow={setRoomWindow} onFullscreen={() => { void toggle() }} />
+            onChat={setChatOpen} onWindow={openWindow} onFullscreen={() => { void toggle() }} />
           {!userlistHidden && !left && <UserStrip left={false} fullscreen={false} folded={stage} hover={hover} onHover={setHover} />}
         </div>
       </div>
@@ -143,7 +149,7 @@ export function RoomPage() {
       {personalSettings && <SettingsDialog onClose={wake} />}
       {roomWindow === 'files' && files && <FilesWindow onClose={closeWindow} />}
       {roomWindow === 'settings' && admin && <RoomSettingsWindow onClose={closeWindow} />}
-      {roomWindow === 'watchlog' && watchlog && <WatchlogWindow onClose={closeWindow} />}
+      {roomWindow === 'watchlog' && watchlog && <WatchlogWindow key={watchFocus?.animeId ?? ''} focus={watchFocus} onClose={closeWindow} />}
       <UserCard hover={hover} />
     </div>
   )

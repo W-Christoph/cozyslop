@@ -41,7 +41,7 @@
 
 @media (max-width: 780px) and (orientation: portrait) {
   .controls:not(.fullscreen) { flex-wrap: nowrap; justify-content: space-between; }
-  .controls:not(.fullscreen) .navigation, .controls:not(.fullscreen) .desktopAction, .controls:not(.fullscreen) .sideOnly { display: none; }
+  .controls:not(.fullscreen) .navigation, .controls:not(.fullscreen) .desktopAction, .controls:not(.fullscreen) .sideOnly, .controls:not(.fullscreen) .chat { display: none; }
   .controls:not(.fullscreen) .center { flex: 1; }
   .controls:not(.fullscreen) .volume { flex: 1; width: auto; min-width: 3em; max-width: 12em; margin: 0 var(--space-2); }
   .controls:not(.fullscreen) .right { margin-left: auto; }

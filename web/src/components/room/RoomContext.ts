@@ -3,9 +3,12 @@ import { signal } from '@preact/signals'
 import { useContext } from 'preact/hooks'
 import type { RoomStore } from '../../room/store'
 
-// Set by a part of the room that wants the watchlog's window opened; the
+// One show's window of the watchlog, alone.
+export interface WatchlogFocus { animeId: number }
+
+// Set by a part of the room that wants a window of the watchlog opened; the
 // room page opens it and clears this.
-export const watchlogWanted = signal(false)
+export const watchlogWanted = signal<WatchlogFocus | null>(null)
 
 export const RoomContext = createContext<RoomStore | null>(null)
 

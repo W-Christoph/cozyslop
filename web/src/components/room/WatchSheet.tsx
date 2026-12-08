@@ -40,13 +40,14 @@ export function WatchSheet({ playing, mine }: { playing: WatchPlaying; mine: Wat
     </>}
     {known && <SheetMode animeId={playing.animeId} onConfirm={playing.linked ? undefined : () => store.linkWatch(playing.animeId)} />}
     {linking && !playing.linked && <AnimeSearch placeholder="Which show is it? Search AniList…" onPick={(anime) => { store.linkWatch(anime.id); setLinking(false) }} />}
-    <div class={styles.sheetLine}>
-      <button type="button" class={styles.link} onClick={() => { watchlogWanted.value = true }}>Open the watchlog</button>
-      {known && !playing.linked && (
+    {known && <div class={styles.sheetLine}>
+      <button type="button" class={styles.link} title="Who has watched what, and where it’s watched"
+        onClick={() => { watchlogWanted.value = { animeId: playing.animeId } }}>Open the show</button>
+      {!playing.linked && (
         <button type="button" class={styles.link} aria-expanded={linking} title="The show is AniList’s guess. Pick the right one; its other episodes are then recognised."
           onClick={() => setLinking(!linking)}>Wrong show?</button>
       )}
-    </div>
+    </div>}
   </>
 }
 

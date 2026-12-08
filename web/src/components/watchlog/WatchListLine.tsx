@@ -36,7 +36,7 @@ export function WatchListLine({ item: i, log, people, self, here, playing, menu,
   extra?: string // more to say about it
   onMenu: () => void
 }) {
-  const { onShow, onMode } = actions
+  const { onShow, onEpisodes, onMode } = actions
   const person = new Map(people.map((p) => [p.username, p]))
   const name = (u: string) => person.get(u)?.nickname ?? u
   const names = (us: string[]) => listed(us.map(name))
@@ -45,8 +45,10 @@ export function WatchListLine({ item: i, log, people, self, here, playing, menu,
   const isOut = aired(i.anime, i.next)
   const company = log.with.filter((w) => w.animeId === i.anime.id && (w.mode === 'auto' || w.mode === 'yes')).map((w) => w.username)
   const faces = (users: string[]) => <span class={styles.faces}>{users.slice(0, 4).map((u) => <Avatar key={u} src={person.get(u)?.avatarUrl} size={18} />)}</span>
+  // Each opens the show, where who has watched what is.
   const chip = (users: string[], text: string, tone = '') => users.length > 0 && (
-    <li class={`${styles.mark} ${tone} ${users.every((u) => here.has(u)) ? '' : styles.away}`}>{faces(users)}<span>{text}</span></li>
+    <li><button type="button" class={`${styles.mark} ${tone} ${users.every((u) => here.has(u)) ? '' : styles.away}`} title="Who has watched what"
+      onClick={() => onShow(i.anime)}>{faces(users)}<span>{text}</span></button></li>
   )
   const standsAt = (u: string) => {
     const n = lastEpisode(watchedOf(u))
@@ -82,7 +84,8 @@ export function WatchListLine({ item: i, log, people, self, here, playing, menu,
   </> : openButton({ item: i, ...actions })
   const airs = i.next === i.anime.nextEpisode ? i.anime.nextAiringAt : null
   const next = i.section !== 'new' && i.section !== 'finished' && i.section !== 'dropped' && (
-    <p class={`${styles.next} ${i.section === 'waiting' ? styles.held : ''}`}>
+    <button type="button" class={`${styles.next} ${i.section === 'waiting' ? styles.held : ''}`} title="Your episodes"
+      onClick={() => onEpisodes(i.anime)}>
       <small>Next</small>
       <strong>Ep {i.next}</strong>
       {isOut ? <small>{i.anime.episodes !== null ? `of ${i.anime.episodes}` : 'ongoing'}</small> : (
@@ -90,7 +93,7 @@ export function WatchListLine({ item: i, log, people, self, here, playing, menu,
           <Icon name="bell" size={12} />{airs !== null ? <><span class={styles.hidden}>airs </span>{airsIn(airs)}</> : 'not out yet'}
         </small>
       )}
-    </p>
+    </button>
   )
   return (
     <li class={`${styles.item} ${playing ? styles.playing : ''} ${actions.onPlay || actions.links || i.section === 'new' ? '' : styles.noActs}`}>

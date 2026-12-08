@@ -73,13 +73,15 @@ export function Controls({ fullscreen, userlistHidden, chatOpen, chatView, unrea
       </div>
       {!(fullscreen && host) && <div class={`${styles.group} ${styles.right}`}>
         <IconButton class={`${styles.quiet} ${styles.sideOnly}`} icon="settings" label="Personal settings" onClick={onPersonalSettings} />
-        <IconButton class={`${styles.quiet} ${styles.sideOnly} ${userlistHidden ? '' : styles.on}`} icon="users" shortcut="users"
+        {/* On a phone held upright, where the chat stays under the stream,
+            it takes the chat's place. */}
+        <IconButton class={`${styles.quiet} ${userlistHidden ? '' : styles.on}`} icon="users" shortcut="users"
           label={userlistHidden ? 'Show Users' : 'Hide Users'} aria-pressed={!userlistHidden} onClick={onToggleUsers} />
         {/* Kept, disabled, in the chat view: the buttons do not move. */}
         <IconButton shortcut="chat" icon="message-circle" label={chatOpen ? 'Hide chat' : `Show chat${unreadChat ? `, ${unreadChat} new messages` : ''}`}
           tooltip={chatView ? 'The chat stays open in the chat view' : undefined} disabled={chatView}
-          class={`${styles.quiet} ${chatOpen ? styles.on : ''} ${chatView ? styles.held : ''}`} aria-pressed={chatOpen} badge={chatOpen || chatView ? 0 : unreadChat} onClick={() => onChat(!chatOpen)} />
-        {!fullscreen && <MoreMenu watchlog={watchlog} userlistHidden={userlistHidden} onToggleUsers={onToggleUsers} onPersonalSettings={onPersonalSettings} onWindow={onWindow} />}
+          class={`${styles.quiet} ${styles.chat} ${chatOpen ? styles.on : ''} ${chatView ? styles.held : ''}`} aria-pressed={chatOpen} badge={chatOpen || chatView ? 0 : unreadChat} onClick={() => onChat(!chatOpen)} />
+        {!fullscreen && <MoreMenu watchlog={watchlog} onPersonalSettings={onPersonalSettings} onWindow={onWindow} />}
       </div>}
     </div>
   )

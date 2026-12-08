@@ -3,12 +3,13 @@ import type { WatchAnime } from '../../api'
 import { me } from '../../app/state'
 import { Modal } from '../Modal'
 import { WatchlogView } from '../watchlog/WatchlogView'
-import { useRoomStore } from './RoomContext'
+import { useRoomStore, type WatchlogFocus } from './RoomContext'
 
 // The watchlog over the room, without leaving it: it knows who is here, and
 // the show that plays comes first; a show's next episode opens in the
-// desktop's Firefox. For accounts, while the watchlog is on.
-export function WatchlogWindow({ onClose }: { onClose: () => void }) {
+// desktop's Firefox. For accounts, while the watchlog is on. With a focus,
+// only that show's window opens.
+export function WatchlogWindow({ focus, onClose }: { focus: WatchlogFocus | null; onClose: () => void }) {
   const store = useRoomStore()
   const user = me.value
   const users = store.users.value
@@ -30,8 +31,7 @@ export function WatchlogWindow({ onClose }: { onClose: () => void }) {
   // Opening an episode changes what everyone watches, as the remote does;
   // the window closes for it to be seen.
   const play = store.rights.value.remote ? (anime: WatchAnime, episode: number) => { store.openWatch(anime.id, episode); onClose() } : undefined
-  return <Modal title="Watchlog" size="xl" onClose={onClose}>
-    <WatchlogView user={user} present={present} version={version} onPlay={play}
-      playing={(store.watchProposal.value ?? store.watchPlaying.value)?.animeId || undefined} />
-  </Modal>
+  const view = <WatchlogView user={user} present={present} version={version} onPlay={play} focus={focus ?? undefined} onClose={onClose}
+    playing={(store.watchProposal.value ?? store.watchPlaying.value)?.animeId || undefined} />
+  return focus ? view : <Modal title="Watchlog" size="xl" onClose={onClose}>{view}</Modal>
 }

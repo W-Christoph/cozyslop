@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 
 const server = await createServer({ configFile: false, server: { middlewareMode: true } })
-let episodes, together, mylist, airing
+let episodes, together, mylist, airing, others
 try {
   episodes = await server.ssrLoadModule('/src/components/watchlog/episodes.ts')
   airing = await server.ssrLoadModule('/src/components/watchlog/airing.ts')
   mylist = await server.ssrLoadModule('/src/components/watchlog/list.ts')
+  others = await server.ssrLoadModule('/src/components/watchlog/others.ts')
   ; ({ together } = await server.ssrLoadModule('/src/components/watchlog/together.ts'))
 } finally { await server.close() }
 
@@ -81,6 +82,32 @@ test('a list is its own: others on a show neither hold it up nor add to it', () 
     [[1, 'now', 5], [3, 'want', 1], [4, 'new', 4], [5, 'finished', 13], [6, 'dropped', 3], [7, 'finished', 16]])
   assert.deepEqual(items[1].others, ['bob'])
   assert.deepEqual(items[3].wanting, ['bob'])
+})
+
+test('what the others want to watch: what I want to as well first, and nothing started', () => {
+  const shows = [
+    { anime: show(1), rows: { me: ['planned', []], bob: ['planned', []], cat: ['planned', []] } },
+    { anime: show(2), rows: { me: ['planned', []], bob: ['planned', [], 3] } },
+    { anime: show(3), rows: { bob: ['planned', []], cat: ['planned', [], 2] } },
+    { anime: show(4), rows: { cat: ['planned', []] } },
+    // Started by them or by me, or dropped by me: left out.
+    { anime: show(5), rows: { me: ['planned', []], bob: ['following', [[1, 2]]] } },
+    { anime: show(6), rows: { me: ['following', [[1, 2]]], bob: ['planned', []] } },
+    { anime: show(7), rows: { me: ['dropped', []], bob: ['planned', []] } },
+    { anime: show(8), rows: { me: ['planned', [[1, 1]]], bob: ['planned', []] } },
+    { anime: show(9), rows: { bob: ['planned', [[1, 1]]] } },
+  ]
+  const items = others.othersList(log(shows), 'me', new Set())
+  assert.deepEqual(items.map((i) => [i.anime.id, i.section, i.people.map((p) => p.username)]), [
+    [1, 'both', ['bob', 'cat']], [2, 'both', ['bob']], [3, 'theirs', ['bob', 'cat']], [4, 'theirs', ['cat']],
+  ])
+  // Who is here comes first, and so do their shows.
+  const here = others.othersList(log(shows), 'me', new Set(['cat']))
+  assert.deepEqual(here.map((i) => i.anime.id), [1, 2, 3, 4])
+  assert.deepEqual(here[0].people.map((p) => p.username), ['cat', 'bob'])
+  assert.deepEqual(here.filter((i) => i.section === 'theirs').map((i) => i.anime.id), [3, 4])
+  // One person's only.
+  assert.deepEqual(others.othersList(log(shows), 'me', new Set(), new Set(['cat'])).map((i) => [i.anime.id, i.section]), [[1, 'both'], [4, 'theirs'], [3, 'theirs']])
 })
 
 test('a show waits for who it is watched with, unless they are here or have seen the next episode', () => {

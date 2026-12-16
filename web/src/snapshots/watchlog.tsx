@@ -7,6 +7,7 @@ import { WatchPanel } from '../components/room/WatchPanel'
 import { WatchList } from '../components/watchlog/WatchList'
 import type { ListActions } from '../components/watchlog/WatchListLine'
 import { ShowDialog } from '../components/watchlog/ShowDialog'
+import { WatchOthers } from '../components/watchlog/WatchOthers'
 import { HistoryDays } from '../components/watchlog/WatchHistory'
 import { LinkView, ResultsView } from '../components/watchlog/WatchResults'
 import { AnimeSection } from '../components/settings/AnimeSection'
@@ -102,6 +103,26 @@ const others = (seen: (i: number) => number) => Object.fromEntries(many.slice(1)
 entry(manyLog, show(1, 'Sousou no Frieren', { titleEnglish: 'Frieren: Beyond Journey’s End', episodes: 28, ...site('frieren') }), { me: ['following', [[1, 8]]], ...others((i) => (i < 2 ? 8 : 3)) }, { mika: 'auto', tobi: 'auto' })
 entry(manyLog, show(2, 'Spy x Family', { episodes: 25, ...site('spy') }), { me: ['following', [[1, 5]]], ...others((i) => 4 + (i % 4)) }, Object.fromEntries(many.slice(1, 9).map((p): [string, 'auto'] => [p.username, 'auto'])))
 
+// What the others want to watch, beside my list: added to my list's shows.
+const crossLog: Watchlog = { ...log, anime: [...log.anime], progress: [...log.progress], follows: [...log.follows], with: [...log.with] }
+entry(crossLog, show(17, 'Monster', { episodes: 74 }), { me: ['planned', [], 20], tobi: ['following', [[1, 30]], 2] })
+entry(crossLog, show(18, 'Cowboy Bebop', { episodes: 26 }), { me: ['following', [[1, 26]], 200], mika: ['planned', [], 3] })
+entry(crossLog, show(19, 'Mob Psycho 100', { episodes: 12 }), { mika: ['following', [[1, 6]], 1], tobi: ['planned', [], 4] })
+entry(crossLog, show(20, 'Ping Pong the Animation', { episodes: 11 }), { tobi: ['planned', [], 5], mika: ['planned', [], 6] })
+entry(crossLog, show(23, 'Kimi no Na wa.', { titleEnglish: 'Your Name.', episodes: 1 }), { me: ['planned', [], 9], mika: ['planned', [], 9] })
+entry(crossLog, show(24, 'Sousou no Frieren 2nd Season', { nextEpisode: 4, nextAiringAt: now / 1000 + 2 * day }), { tobi: ['planned', [], 1] })
+entry(crossLog, show(21, 'Hunter x Hunter (2011)', { episodes: 148 }), { tobi: ['following', [[1, 148]], 50] })
+entry(crossLog, show(22, 'Odd Taxi', { episodes: 13 }), { mika: ['following', [[1, 13]], 30] })
+crossLog.follows.push({ username: 'tobi', animeId: 7, mode: 'planned', changedAt: now / 1000 - 3 * day, locked: false })
+
+// What the others want to watch, with a person picked by a click.
+function Others({ here, click }: { here: string[]; click?: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (click) box.current?.querySelector<HTMLElement>(click)?.click() }, [])
+  return <div ref={box}><WatchOthers log={crossLog} people={people} self="me" here={new Set(here)} room={here.length > 0}
+    onShow={() => {}} onWant={() => {}} /></div>
+}
+
 const entries: WatchEntry[] = [
   { animeId: 1, from: 8, to: 8, count: 1, watchedAt: now / 1000 - 3600, inRoom: true, with: ['mika'] },
   { animeId: 1, from: 7, to: 7, count: 1, watchedAt: now / 1000 - 5200, inRoom: true, with: ['mika'] },
@@ -196,6 +217,12 @@ export const watchlogScenes: Scene[] = [
     { name: 'my-list-phone', about: 'Your list on a phone.', here: ['mika'], width: 390, click: 'button[aria-label="More about One Piece"]' },
     { name: 'my-list-wide', about: 'Your list on its page.', here: ['mika'], width: 1180 },
   ].map(({ name, about, here, width, click, log }: { name: string; about: string; here: string[]; width: number; click?: string; log?: Watchlog }): Scene => ({ name, about, width, surface: 'page', render: () => <List here={here} click={click} log={log} /> })),
+  ...[
+    { name: 'watch-others', about: 'What the others want to watch: what you want to as well first.', here: [], width: 900 },
+    { name: 'watch-others-person', about: 'Only what Tobi wants to watch.', here: [], width: 900, click: 'button[aria-pressed="false"]:nth-child(3)' },
+    { name: 'watch-others-room', about: 'In a room with Mika: she and her shows come first.', here: ['mika'], width: 900 },
+    { name: 'watch-others-phone', about: 'What the others want to watch, on a phone.', here: [], width: 390 },
+  ].map(({ name, about, here, width, click }): Scene => ({ name, about, width, surface: 'page', render: () => <Others here={here} click={click} /> })),
   {
     name: 'watch-history', about: 'What you watched, by day.', width: 900, surface: 'page',
     render: () => <HistoryDays entries={entries} anime={log.anime} people={people} onShow={() => {}} onUndo={() => {}} onMore={() => {}} />,

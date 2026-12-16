@@ -14,6 +14,7 @@ import { WatchList } from './WatchList'
 import type { ListActions } from './WatchListLine'
 import { ShowDialog } from './ShowDialog'
 import { WatchHistory } from './WatchHistory'
+import { WatchOthers } from './WatchOthers'
 import { isAddress, LinkResults, linkEpisode, WatchResults } from './WatchResults'
 import { WatchTable } from './WatchTable'
 import { titleOf } from './titles'
@@ -21,12 +22,13 @@ import styles from './WatchlogView.module.css'
 
 const TAB_KEY = 'cozycast-watchlog-tab'
 
-// The watchlog's views: my list, what I watched, and for admins every show
-// with everyone's progress.
-type Tab = 'list' | 'history' | 'all'
+// The watchlog's views: my list, what I watched, what the others want to
+// watch, and for admins every show with everyone's progress.
+type Tab = 'list' | 'history' | 'others' | 'all'
 const tabs: { id: Tab; icon: IconName; label: string }[] = [
   { id: 'list', icon: 'play', label: 'My list' },
   { id: 'history', icon: 'clock', label: 'Just watched' },
+  { id: 'others', icon: 'users', label: 'Others' },
   { id: 'all', icon: 'shield', label: 'All shows' },
 ]
 
@@ -42,8 +44,8 @@ function loadTab(): Tab {
 const none: readonly WatchRange[] = []
 const key = (animeId: number, username: string) => `${animeId}:${username}`
 
-// The watchlog itself: my list (WatchList), what I watched (WatchHistory) and
-// every show (WatchTable), under one search for finding a show and adding
+// The watchlog itself: my list (WatchList), what I watched (WatchHistory),
+// what the others want to watch (WatchOthers) and every show (WatchTable), under one search for finding a show and adding
 // one (WatchResults), or one from an episode's address pasted there
 // (LinkResults). A show opens with everything to do about it
 // (ShowDialog). In a room (present is given) the list knows who is there,
@@ -381,6 +383,9 @@ export function WatchlogView({ user, present, playing, version, onPlay, focus, o
         )) : tab === 'history' ? (
           <WatchHistory anime={data.anime} people={people} version={`${String(version)} ${changes}`} heading={heading} onShow={actions.onShow}
             onUndo={(e: WatchEntry) => setWatched(e.animeId, user.username, e.from, e.to, false)} />
+        ) : tab === 'others' ? (
+          <WatchOthers log={data} people={people} self={user.username} here={here} room={!!present} heading={heading}
+            onShow={actions.onShow} onWant={(anime) => { void setFollow(anime.id, user.username, 'planned') }} />
         ) : (
           <WatchTable anime={data.anime} people={people} self={user.username} playing={playing}
             watchedOf={watchedOf} watchedAt={watchedAt} modeOf={modeOf} onOpen={episodesOf} onShow={actions.onShow} />

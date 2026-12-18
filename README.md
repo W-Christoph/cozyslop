@@ -1,455 +1,107 @@
-# cozyslop
+<h1 align="center">
+  <img src="web/public/png/favicon.png" alt="" width="68"><br>
+  CozyCast
+</h1>
 
-Watch things together in a shared remote browser. A room is one Linux
-desktop with Firefox and VLC, streamed to everyone in it, with chat next to
-it and a remote that is passed around. Built to run cheaply on servers
-without a GPU.
+<p align="center">
+  <strong>A self-hosted watch party with one screen and a remote you can pass around.</strong><br>
+  Open a video in Firefox or play a file in VLC. Your friends join from their browsers.
+</p>
 
-**Status: feature complete, tried on small cloud servers, not yet used by a
-community over a long time.** The numbers so far are under
-[Measurements](#measurements). The app calls itself CozyCast.
+<p align="center">
+  <a href="#host-your-first-room"><strong>Get started with Docker</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/W-Christoph/cozyslop/archive/refs/heads/main.zip">Download source ZIP</a> &nbsp;·&nbsp;
+  <a href="docs/guide.md">Hosting guide</a>
+</p>
 
-## Features
+![Four friends watching a show in CozyCast. Tobi has the remote, with chat and episode progress beside the video.](docs/images/room.jpg)
 
-- **Shared remote desktop**: one XFCE desktop with Firefox (uBlock Origin)
-  and VLC per room, streamed to every viewer. Whoever holds the remote
-  controls mouse and keyboard; copy and paste work both ways between the
-  room and your own clipboard. The browser tab shows the title of the
-  window in front on the desktop.
-- **Accounts and chat**: registration (open or invite only), profiles with
-  avatars and name colours, chat with images, videos and edits. Chat clears
-  itself after an hour, at most 1,000 messages are kept.
-- **Chat view while paused**: pausing turns the room into a chat app, with
-  the people beside it and a small picture of the desktop renewed every few
-  seconds (a few kB instead of the stream). Listen plays only the sound
-  while the chat stays in front.
-- **Room permissions**: public, account, verified or invite-only rooms;
-  per-user remote, chat image and desktop upload rights; invites with use
-  limits; kicks and bans (anonymous viewers by cookie and IP).
-- **Files**: drag files onto the stream or use the Files tab; they land in
-  the desktop's Downloads folder. The tab also lists that folder, downloads
-  and deletes from it (needs the upload right), and plays a file on the
-  desktop in VLC (needs the remote right too).
-- **Stream settings per room**: resolution, frame rate, bitrate, stream size
-  and encoder speed, changed live from the room settings (see
-  [Stream settings](#stream-settings)).
-- **A room desktop that stays**: files, folders and the Firefox profile
-  (open tabs, logins, extensions) live in a Docker volume and survive
-  restarts and image updates. It can move to another computer (see
-  [Moving a room's desktop](#moving-a-rooms-desktop)).
-- **Empty rooms rest**: a minute after the last person left, the programs
-  on the room's desktop are paused, so a video left playing does not keep
-  the machine busy. Windows and tabs stay as they were, and the next person
-  to join finds them running again (see [Hibernation](#hibernation)).
-- **Rooms on other computers**: someone lends a computer at home to run a
-  room, without opening ports or showing their address; the server stays
-  the only thing the internet sees (see
-  [A room on someone else's computer](#a-room-on-someone-elses-computer)).
-  Chat and the user list live on the server and keep working while a
-  room's desktop is offline.
-- **Automatic HTTPS** with Let's Encrypt when a domain is set.
+## Movie night without the countdown
 
-## Built on neko
+The room has its own Linux desktop. Everyone watches the same player, so when
+you rewind to catch a line, everyone sees it again. Your own desktop stays private.
 
-Each room is a [neko](https://github.com/m1k1o/neko) container: it captures
-the desktop, encodes it once and takes mouse and keyboard input (keysyms,
-keyboard layouts, clipboard, uploads). cozyslop runs it **unmodified** and
-controls it from outside through its API, so upgrading neko means changing
-a tag. neko is maintained, has years of edge cases fixed and ships prebuilt
-images, for ARM too.
+- **Pass the remote.** Take turns browsing in Firefox. On a phone, use the screen as a trackpad and bring up the keyboard to search.
+- **Bring your own videos.** Drag a file onto the stream, then open it in VLC from **Files**. Friends can join halfway through without downloading a copy.
+- **Pick up tomorrow.** An empty room goes to sleep after a minute. The next person wakes it with the windows and tabs still open. Files and the Firefox profile survive server restarts, too.
 
-Everything around the desktop is cozyslop's own: accounts, chat, room
-permissions and invites in one Go binary with the UI embedded and SQLite
-for storage. neko has no drop-in client library yet, so `web/` contains a
-small dependency-free client for its protocol.
+## Fullscreen with friends
 
-## How it fits together
+Press <kbd>F</kbd> to fill the screen. With see-through chat on, messages
+float over the video and fade after ten seconds. Press <kbd>T</kbd> to reply,
+<kbd>C</kbd> to toggle chat or <kbd>U</kbd> to toggle the viewer list.
+Shortcuts pause while you're typing or holding the remote.
 
-```
-browser ──HTTP/WebSocket──▶ server (Go) ──REST API──▶ room-default (neko)
-   │                          │  accounts, chat,          XFCE + Firefox + VLC,
-   │                          │  permissions, UI          capture, H.264 encode
-   │                          └─ proxies /neko/<room>/api/ws ──┘
-   └────────── WebRTC media (UDP/TCP 52000) ──────────────────┘
-```
+![Fullscreen playback with the remote holder on the left and friends’ messages floating over the video on the right.](docs/images/fullscreen.jpg)
 
-- **worker/**: the room image. neko's XFCE image plus Firefox (uBlock Origin,
-  set to prefer H.264 so YouTube is cheap to decode in software) and VLC.
-- **server/**: for every browser tab it creates a neko member whose
-  permissions match the user's (remote control, upload) and hands the tab a
-  neko session token. Permission changes apply to the live session. Browsers
-  reach only an allowlist of neko endpoints through the server.
-- **web/**: Preact + TypeScript + Vite. `src/neko/` speaks the neko v3
-  protocol (signalling, WebRTC, binary input over a data channel).
-- **node/**: the agent for a room on another computer. It dials out to the
-  server over WireGuard; the server then relays that room's media to its
-  viewers, so the picture above gains one hop
-  ([home hosting](docs/home-hosting.md)).
+## Chat, screenshots and personal settings
 
-## Run it
+**Capture a frame right from the stream.** Crop it down to the detail everyone
+missed, preview it and post it in chat. You can also paste an image from your
+clipboard, upload a GIF or share an MP4 or WebM clip.
 
-Needs Docker with Compose and git. On a fresh server:
+| Chat view | Personal settings |
+| --- | --- |
+| ![June posts a still from an earlier episode while the current show stays visible in a small preview.](docs/images/chat.jpg) | ![Appearance settings with four theme previews and seven accent colours.](docs/images/appearance.png) |
+| Pause your own stream to make room for chat. A small preview keeps you in the loop. Choose **Listen** for audio only or **Watch** to jump back in. | Pick a theme and accent colour, move the viewer list, and try **Classic**, **Modern** or **Compact** chat with a live preview. |
+
+- **Make it yours.** Set an avatar, nickname and name colour. Adjust chat width, text size and how much space pictures take up.
+- **Practise a language.** Blur or cover [subtitles](docs/subtitle-detection.md) on your screen while everyone else keeps reading.
+- **On a slow connection?** Load chat media only when you click it, or add a little [playback buffering](docs/guide.md#local-stream-buffering) on supported browsers.
+
+## Where did we leave off?
+
+The optional **anime watchlog** tracks episodes for each person. See what you
+both want to watch, who needs to catch up and which shows you're saving for
+someone else.
+
+![The watchlog suggests episode 4 because Mika is one episode behind and puts Moonrise Radio on hold for Tobi.](docs/images/watchlog.png)
+
+Turn on **Admin → Server settings → Track anime** to get episode suggestions
+from Firefox and VLC. Each member can opt out in **Settings → Anime**.
+
+## Run a film club or invite a friend
+
+Give Tobi the remote, let June upload tonight's movie and let both post
+images in chat. Set defaults for the whole room, then grant extra permissions
+to individuals while they're watching.
+
+![Room settings showing separate permissions for remote control, chat images and desktop uploads for each viewer.](docs/images/permissions.png)
+
+- **Choose who gets in.** Open a room to everyone, require an account, limit it to verified members or make it invite-only.
+- **Invite guests without accounts.** Send a temporary link for one visit, or give a member lasting access. Set an expiry, cap the number of uses and choose which permissions come with the link.
+- **Manage accounts.** Search by nickname or username, verify members, appoint admins and create password reset links.
+- **Moderate each room.** Kick a guest, set a timed or permanent ban, or disable an account across the server.
+- **Tune a room live.** Change resolution, frame rate and bitrate while everyone stays connected. You can even [run the desktop on a home PC](docs/guide.md#a-room-on-someone-elses-computer) without opening ports at home.
+
+## Host your first room
+
+You'll need a Linux server with a public IP, Docker Compose, Git, Bash and
+OpenSSL. **No GPU required.** Clone the repository to use prebuilt images
+for amd64 and arm64. The source ZIP builds locally.
 
 ```bash
-curl -fsSL https://get.docker.com | sh
-git clone https://github.com/W-Christoph/cozyslop.git cozycast && cd cozycast
-./cozycast.sh setup     # asks a few questions and writes .env
+git clone https://github.com/W-Christoph/cozyslop.git cozycast
+cd cozycast
+./cozycast.sh setup
 ./cozycast.sh start
 ```
 
-`setup` asks for the server's public IP address, a domain name, whether
-rooms run on other computers, whether the server has a room of its own, and
-what that room starts with (desktop size, bitrate, stream size, encoder
-speed).
-It makes the secrets and prints the admin password and the ports to open.
-It only writes a new `.env`: a copy of `.env.example` with the answers
-filled in, so every other setting is there too, commented out with its
-default. Later changes are edits to that file followed by
-`./cozycast.sh start`.
-
-Without a domain of your own, a name from [sslip.io](https://sslip.io) works
-for HTTPS: for the address 203.0.113.10, answer the domain question with
-`203-0-113-10.sslip.io` (or set `DOMAIN` to it in `.env`). The certificate
-is fetched on the first HTTPS request.
-
-`start` and `update` pull the images that GitHub Actions builds for every
-commit on `main` (`.github/workflows/images.yml`, for amd64 and arm64), so
-the server builds nothing itself. It builds an image only for a commit CI
-has no image of (yet), or when the image's sources have changes not
-committed. That build needs swap on a server with 1 GB of memory:
-
-```bash
-fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
-echo "/swapfile none swap sw 0 0" >> /etc/fstab
-```
-
-Or by hand: `cp .env.example .env`, set `PUBLIC_IP`, `NEKO_API_TOKEN` and
-`ADMIN_PASSWORD`, then `docker compose up -d --build`. `./cozycast.sh` without
-arguments lists its other commands (stop, update, status, logs).
-
-Open `http://<server>/room/default` and log in as `admin`. Open ports
-`80/tcp` (web), `443/tcp` (with `DOMAIN` set, for HTTPS) and `52000/udp` +
-`52000/tcp` (media; one port per room). With rooms on other computers, also
-`51820/udp` (the tunnel) and `52099/udp` + `52099/tcp` (their media).
-Copying out of the room into your clipboard needs HTTPS: browsers only
-allow it on secure pages.
-
-Second room: uncomment `room-second` in `compose.yaml` and add it to
-`COZYCAST_ROOMS`, the server's `networks` and the `networks` at the bottom.
-
-No room on the server itself, for a small server whose rooms all run
-[on other computers](#a-room-on-someone-elses-computer): put
-`COMPOSE_FILE=compose.yaml:compose.no-room.yaml` in `.env`. The room image
-is then neither built nor run; a room is what needs CPU and memory (see the
-notes in that file when a room is already running).
-
-In between: with `compose.room-on-demand.yaml` the server's room stays
-stopped until an admin starts it under Admin > Rooms, where it can be
-stopped again. The server then reaches Docker through a proxy that only
-lets it list containers and start, stop or restart one; the steps are in
-that file, and `./cozycast.sh setup` offers all three.
-
-## Develop
-
-```bash
-cd server && go vet ./... && go test ./...
-cd web && npm install && npm run build      # outputs to server/webui/dist
-```
-
-Run the server with `COZYCAST_WEB_DIR=server/webui/dist` to serve the UI from
-disk, or use `npm run dev` (Vite proxies `/api` and `/neko` to
-`COZYCAST_SERVER`, default `http://localhost:8080`).
-
-`COZYCAST_INIT_ADMIN_PASSWORD` creates `admin` only when the account is
-missing during normal startup. To recover a lost password, set it to the new
-password and run `cozycast reset-admin` with the usual server environment.
-With Compose, set `ADMIN_PASSWORD` in `.env`, then run:
-
-```bash
-docker compose run --rm server reset-admin
-```
-
-The command resets or creates `admin`, restores admin rights, enables the
-account and deletes all its sessions. It prints one line and exits without
-starting HTTP listeners or rooms. It is safe to run while the server is
-running. An empty or invalid password is rejected without changes; passwords
-must have at least 8 characters and at most 72 bytes. Later normal starts
-leave an existing account's password unchanged.
-
-| Server variable | Default | |
-|---|---|---|
-| `COZYCAST_NEKO_SECRET` | required | configured rooms derive their neko admin token from it and their name; configured room containers use the same secret and `COZYCAST_ROOM`; registered room containers receive only their own token |
-| `COZYCAST_NEKO_API_TOKEN` | | instead of the secret: one token used as-is for every room, for a neko you run yourself with `NEKO_SESSION_API_TOKEN` |
-| `COZYCAST_ROOMS` | `default=http://room-default:8080` | `name=url,name2=url2`; configured rooms alongside database registrations; `none` for no configured room (empty uses the default) |
-| `COZYCAST_NEKO_TOKEN` | | worker only: ready neko admin token for a registered room; takes precedence over `COZYCAST_NEKO_SECRET`; both variables are removed before starting desktop processes |
-| `COZYCAST_DEFAULT_SCREEN` | | container default screen for the rooms on the server (`1280x720@30`); Compose sets it from `SCREEN`; empty leaves the desktop size alone when clearing the room setting, as it is for rooms on other computers |
-| `COZYCAST_HIBERNATE_AFTER` | `60` | seconds a room stays empty before the programs on its desktop are paused ([hibernation](#hibernation)); `0` = never; Compose sets it from `HIBERNATE_AFTER` |
-| `COZYCAST_DATA_DIR` | `data` | database, uploaded chat media and the tunnel's key (`wireguard.key`) |
-| `COZYCAST_INIT_ADMIN_PASSWORD` | | creates the `admin` account on first start; sets its password with `reset-admin` |
-| `COZYCAST_LISTEN` | `:8080` | HTTP; with a domain set it only redirects and answers Let's Encrypt |
-| `COZYCAST_TLS_LISTEN` | `:8443` | HTTPS, used when a domain is set |
-| `COZYCAST_DOMAIN` | | host names for automatic HTTPS, comma separated |
-| `COZYCAST_ACME_EMAIL` | | optional contact address for Let's Encrypt |
-| `COZYCAST_TRUST_PROXY` | `false` | take client IP from the last entry of the last `X-Forwarded-For` header, and scheme from `X-Forwarded-Proto` |
-| `COZYCAST_IMPORT` | | archive exported from the old CozyCast, imported into an empty database ([what happens with one](docs/migration.md)) |
-| `COZYCAST_MAX_UPLOAD_MB` | `10` | maximum chat image/video size |
-| `COZYCAST_DOCKER` | `false` | opt in to controlling the server's rooms through Docker: starting and stopping them under Admin > Rooms, and restarting them |
-| `COZYCAST_ROOM_RESTART` | `false` | opt in to restarting rooms from the UI without access to Docker |
-| `COZYCAST_DOCKER_SOCKET` | `/var/run/docker.sock` | Unix socket path or `tcp://host:port` for a Docker socket proxy (plain HTTP) |
-| `COZYCAST_DOCKER_PROJECT` | | compose project name, if it cannot be detected |
-| `COZYCAST_SOURCE_URL` | this repository | source code link shown to users (AGPL) |
-| `COZYCAST_WEB_DIR` | | serve the UI from this directory instead of the embedded build |
-| `COZYCAST_TUNNEL_PORT` | | UDP port of the WireGuard tunnel to rooms on other computers ([home hosting](docs/home-hosting.md)); off when empty |
-| `COZYCAST_TUNNEL_NET` | `10.77.0.0/24` | tunnel addresses; the server takes the first, each paired room gets one |
-| `COZYCAST_PUBLIC_IP` | | the server's address, announced to viewers of paired rooms; Compose sets it from `PUBLIC_IP` |
-| `COZYCAST_RELAY_PORT` | `52099` | the media relay's port for the viewers of all paired rooms, UDP and TCP; `0` turns the relay off |
-| `COZYCAST_MEDIA_PORTS` | `52100-52109` | one media port per paired room, UDP and TCP; used inside the server only, unless the relay is off |
-
-With `COZYCAST_TRUST_PROXY=true`, use exactly one proxy in front. It must
-append the client IP to `X-Forwarded-For`, and the server must not be reachable
-around it. Invalid forwarded IPs fall back to the peer address.
-
-Room restarts from the UI are [opt-in](docs/architecture.md#room-websocket): set `ROOM_RESTART=true` in `.env`.
-
-## Adding a room without a restart
-
-An admin can register an existing neko through
-`POST /api/admin/rooms` with `{"name":"extra","nekoUrl":"http://room-extra:8080"}`.
-Names use letters, digits, underscores and hyphens. The URL must be absolute
-HTTP/HTTPS without credentials, query or fragment. The response includes
-`nekoToken` once; save it for the room's container. The desktop may come up
-later: the server retries its connection.
-
-Start the room container yourself with `COZYCAST_ROOM=extra` and
-`COZYCAST_NEKO_TOKEN=<returned token>`, plus its usual neko/media configuration.
-Do **not** give a registered room container `COZYCAST_NEKO_SECRET`.
-Registration does not create or manage containers. The admin API can change
-`nekoUrl`, rotate the token, or delete the registration (see [API](docs/api.md)).
-After rotation, set the container's token to the new value and restart that
-container yourself. URL/token changes disconnect viewers with a message to
-reopen the room; removal shows “Room not found”.
-
-Removing a registration preserves chat history (subject to normal retention),
-settings and permissions. Registering the same name restores them.
-`COZYCAST_ROOMS` names are managed in configuration; they cannot be registered
-or changed through this API. If configuration later takes a registered name,
-it wins at startup with a warning; the registration stays in the database.
-The existing configured-room requirement remains: an empty environment value
-uses the default room, and a list containing no entries is rejected.
-
-## A room on someone else's computer
-
-Someone can lend a computer to run a room while the server stays the only
-thing the internet sees ([home hosting](docs/home-hosting.md)). The server
-needs `COZYCAST_TUNNEL_PORT` and `PUBLIC_IP`, with the tunnel's UDP port and
-the media relay's port (`COZYCAST_RELAY_PORT`, UDP and TCP) open:
-`compose.tunnel.yaml` does that (`./cozycast.sh setup` asks). On the other
-computer, in a checkout of this repository:
-
-```bash
-./cozycast.sh connect cozy.example.com
-```
-
-That is `COZYCAST_HUB=cozy.example.com docker compose -f compose.node.yaml up -d --build`
-followed by the agent's log; afterwards `./cozycast.sh stop`, `start` and
-`status` work there too. The log shows a code. An admin compares it under Admin > Rooms > Requests
-and accepts; nothing else is copied. The computer reconnects by itself after
-restarts on either side. The room cannot reach that computer or its home
-network: it browses through the server, so websites see the server's address.
-
-The first `connect` asks what the room starts with there (desktop size,
-bitrate, stream size, encoder speed) and writes `.env.node`, a copy of
-`.env.node.example`: a weak computer picks a smaller desktop or stream and
-a faster encoder. That holds until an admin picks something else in the
-room's settings; the stream choices offered there are that computer's too
-(`STREAM_BITRATES`, `STREAM_SCALES`, `X264_PRESETS`). The server's `SCREEN`
-does not apply to such a room.
-
-`./cozycast.sh connect <another server>` moves the computer to another
-server: it asks before deleting the pairing, and then, as a question of its
-own, whether the room's files go too. `./cozycast.sh forget` asks the same
-two questions and connects to nothing.
-
-## Moving a room's desktop
-
-A room's home folder (its files and the Firefox profile with logins and
-open tabs) moves between any two checkouts: from the server's own room to a
-computer at home, back, or from one home computer to the next.
-
-```bash
-./cozycast.sh export-room                        # where the room runs now
-scp cozycast-room.tar.gz other-computer:cozycast/
-./cozycast.sh import-room cozycast-room.tar.gz   # where it runs next
-```
-
-`export-room` stops the room while it copies (it asks first) and starts it
-again. `import-room` makes the room's home folder from the file; if the
-room has one already it asks before replacing it. On a computer that is to
-run a room for a server elsewhere it works before `connect`, so the room
-starts with the desktop it is given. Caches are left out. The file holds
-the room browser's logins: delete it on both sides afterwards. Accounts,
-chat and room settings live on the server and do not move with it.
-
-### Local stream buffering
-
-Settings → Room → Playback → Stream buffer offers Auto (the default), 0.5,
-1, 2, or 4 seconds. The preference is saved per browser and applies to both
-audio and video, including sound-only playback and reconnects. Changes apply
-gradually without restarting the stream.
-
-Extra buffering can smooth short network interruptions, but puts your playback
-behind live: desktop controls feel delayed and chat reactions may arrive ahead
-of the picture. This uses WebRTC's `jitterBufferTarget`, a browser-managed target,
-not a guaranteed reserve or protection against long outages. Browsers without
-support use automatic buffering and show the setting disabled.
-
-## Moving the server
-
-Everything the server knows (accounts, logins, chat, room settings,
-permissions, invites, pairings, uploaded pictures, and its keys) moves to
-another server of this project in one file:
-
-```bash
-./cozycast.sh export-server                          # on the old server
-scp cozycast-server.tar.gz new-server:cozycast/
-./cozycast.sh setup                                  # on the new one, if it has no .env yet
-./cozycast.sh import-server cozycast-server.tar.gz
-./cozycast.sh start
-```
-
-`export-server` does not stop the server: the database goes into the file as
-it was at one moment. Stop the old server afterwards, so that nothing is
-said there that the new one never hears of. `import-server` replaces what
-the new server has (it asks first, and stops the server while it does); a
-file that is cut off, damaged or from a newer version is refused and
-changes nothing. Both servers need a version that has these commands
-(`./cozycast.sh update`). The file holds the accounts' password hashes and
-the server's keys: delete it on both sides afterwards.
-
-What does not move with it:
-
-- `.env`. The new server keeps its own address and secrets. Everyone logs
-  in with the accounts of the old server; `ADMIN_PASSWORD` no longer
-  applies, since `admin` exists.
-- The desktop of the server's own room: that is `export-room` and
-  `import-room` above, a file of its own.
-- Rooms on other computers stay where they are, and their pairings are in
-  the file. Answer "y" to home hosting in the new server's `setup`. They
-  find it by themselves if it answers at the old one's domain name; at a
-  new address each one is paired again (`./cozycast.sh connect <server>`
-  there, then accept it under Admin > Rooms).
-
-Browsers stay logged in if the new server runs at the same address.
-
-The script runs the server program's own commands, which also work without
-Compose, with the usual server environment: `cozycast export` writes the
-file to its standard output, and `cozycast import` reads one from its
-standard input (with the server stopped).
-
-## Stream settings
-
-`SCREEN` in `.env` sets the default of the rooms on the server; clearing a
-room's screen setting restores it. `STREAM_BITRATE`, `STREAM_SCALE` and
-`X264_PRESET` are the stream of a room that never picked one. A room on
-another computer takes all four from that computer's `.env.node`; clearing
-its screen setting leaves the desktop as it is until the room restarts.
-
-Admins change these in the room settings; viewers switch over within
-seconds without reconnecting:
-
-| Setting | Effect |
-|---|---|
-| Resolution, frame rate | Size of the room's desktop. |
-| Bitrate | Picture quality and bandwidth per viewer. |
-| Stream size | Encode at 75/67/50% of the desktop size: less CPU and bandwidth, softer picture. |
-| Encoder | x264 speed preset. Faster presets save CPU but look blockier at the same bitrate. |
-
-Everyone in a room watches the same stream, so a room is encoded once no
-matter how many people watch. The choices offered come from the room
-container's environment (`STREAM_BITRATES`, `STREAM_SCALES`, `X264_PRESETS`
-in `.env`); changing those lists needs `docker compose up -d` to recreate the
-room, but no rebuild. The room desktop's files survive that.
-
-## Hibernation
-
-A room nobody is in still runs whatever was left on its desktop; a playing
-video alone can take a whole core. So once a room has been empty for a
-minute (`HIBERNATE_AFTER` in `.env`, in seconds; `0` turns it off), the
-server has the programs on its desktop paused: Firefox, VLC, the desktop
-itself. They are stopped where they are, not closed: every window, tab and
-video position is kept in memory. neko, the X server and sound keep running,
-so the room stays reachable.
-
-"Empty" means that no browser has the room's page open; a forgotten tab
-keeps it awake. The first person to open the room wakes it: the server has
-the programs continued while it lets them in, which takes a moment, and
-they get their picture as in any room. Admin > Rooms shows a hibernating
-room as such.
-
-What a pause cannot keep is the outside world: a video may have to buffer
-again, a download waits and can fail if the site gave up on it, a site may
-have logged the room's browser out. Memory is not freed. A room on another
-computer hibernates the same way, once its image and agent are from this
-version (`./cozycast.sh update` there); an older one just keeps running.
-
-Measured in the sandbox, with a program on the desktop using a full core:
-100% of a core before, 0.04% hibernating, and running again within the
-second someone joined.
-
-## Measurements
-
-A room, tested end to end with headless Chromium against the compose stack
-(AMD Ryzen 7 5800X, no GPU):
-
-- 1280×720 at a steady 30 fps, no dropped frames, audio negotiated.
-- YouTube (Big Buck Bunny) playing in the room's Firefox, normal player size:
-  **~70% of one core for the whole room**, roughly 40% Firefox decoding and
-  30% neko encoding (x264 `veryfast`, 2.5 Mbit/s).
-- Encoder presets, same video at 2.5 Mbit/s, neko's share of one core:
-  ultrafast ~21%, superfast ~25%, veryfast ~30%.
-- First picture ~1 s after connecting.
-
-The server without a room of its own, on the smallest cloud server tried
-(1 vCPU, 1 GB, with 2 GB of swap):
-
-- Built in 1 min 50 s the first time and about 10 s after a change to the
-  Go code. The image is 37 MB; the web bundle is 296 KB of JavaScript
-  (102 KB gzipped).
-- 5 MB of memory with no room, 20 MB with one paired room.
-- On a 2 vCPU server: about 100 MB and 6% of a core while a paired room was
-  being watched.
-
-A room on a 2 vCPU ARM cloud server took 57% of one core while its idle
-desktop was watched, and stuttered with a video playing in it; the details
-are in [home hosting](docs/home-hosting.md#hardware-node).
-
-Still to measure: fullscreen playback, many viewers over the internet, and
-a room on a real home computer over a long evening.
-
-## neko gotchas
-
-- Omitted member profile fields default to *allowed*; the server always sends
-  the full profile.
-- With custom `NEKO_CAPTURE_VIDEO_PIPELINES`, `NEKO_CAPTURE_VIDEO_IDS` must
-  list the pipeline ids, or neko panics when a viewer connects.
-- Scroll deltas are inverted relative to the browser (positive = up).
-- neko's on-demand keyframe for new viewers did not take effect with x264, so
-  the encoder emits a keyframe every 2 s; with a 10 s interval new viewers
-  waited ~9 s for a picture.
-- X11 keysyms for capital letters only type uppercase when Shift is also
-  held. Real keyboards are fine; text from mobile keyboards should go through
-  neko's paste path.
-
-## Ideas
-
-Unused neko features (per-viewer quality, RTMP broadcast, hardware
-encoding, ...) and deferred networking work (TURN relay, LAN isolation
-for rooms on the server itself) are collected in
-[docs/ideas.md](docs/ideas.md). How a room on a home computer behind the
-server works, what it needs and what is still open is in
-[docs/home-hosting.md](docs/home-hosting.md).
-
-## License
-
-AGPL-3.0-or-later, see [LICENSE](LICENSE). Third-party code is listed in
-[NOTICE](NOTICE).
+1. **During setup**, enter the public IP and a domain for automatic HTTPS. Keep the defaults for one always-on room. Save the admin password the script prints.
+2. **Open the ports** shown by setup. For the default room with HTTPS, allow TCP on 80 and 443, plus both TCP and UDP on 52000.
+3. **Sign in** as `admin` at `https://<your-domain>/login` and open `/room/default`. The room starts public. For a private watch party, choose **Room settings → Access → Invited users**, then create a link under **Invites**.
+
+[No domain yet?](docs/guide.md#install) · [Check hardware measurements](docs/guide.md#measurements) · [Run a room on a home PC without port forwarding](docs/guide.md#a-room-on-someone-elses-computer)
+
+## Documentation
+
+| I want to… | Start here |
+| --- | --- |
+| Manage a room | [Invites, permissions and files](docs/guide.md#using-a-room) · [Watchlog](docs/architecture.md#watchlog) |
+| Run a server | [Hosting guide](docs/guide.md) · [Configuration](docs/guide.md#configuration) · [Admin password recovery](docs/guide.md#reset-the-admin-password) |
+| Tune playback | [Stream settings](docs/guide.md#stream-settings) · [Buffering](docs/guide.md#local-stream-buffering) |
+| Move an installation | [Server data](docs/guide.md#moving-the-server) · [Room desktop](docs/guide.md#moving-a-rooms-desktop) · [Legacy CozyCast import](docs/migration.md) |
+| Work on CozyCast | [Development](docs/guide.md#development) · [Architecture](docs/architecture.md) · [Frontend](docs/frontend.md) · [API](docs/api.md) |
+
+CozyCast uses [neko](https://github.com/m1k1o/neko) to stream each room's desktop over WebRTC.
+Licensed under [AGPL-3.0-or-later](LICENSE) · [Third-party notices](NOTICE)

@@ -194,7 +194,7 @@ room_swap() {
   memory=$(megabytes ROOM_MEMORY "${ROOM_MEMORY:-$(setting ROOM_MEMORY)}")
   [ "$swap" -gt 0 ] && [ "$memory" -gt 0 ] || return 0
   if [ "$(wc -l < /proc/swaps)" -lt 2 ]; then
-    echo "No swap for the rooms: this machine has no swap file (README.md, Install, shows how to make one)."
+    echo "No swap for the rooms: this machine has no swap file (see Swap in docs/guide.md)."
   elif ! zswap_on; then
     echo "No swap for the rooms: zswap could not be turned on (docs/architecture.md, Swap for the room)."
   else

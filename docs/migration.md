@@ -4,8 +4,9 @@ The script that exported an old CozyCast instance is no longer part of this
 repository (it was `migrate/export-cozycast.sh`; `git log` has it). The
 server still imports an archive it made, `cozycast-export.tar.gz`, and
 this is what happens with one. Between two servers of this project, see
-"Moving the server" (accounts, chat, settings) and "Moving a room's desktop"
-in the README: two separate files.
+[Moving the server](guide.md#moving-the-server) for accounts, chat and settings
+and [Moving a room's desktop](guide.md#moving-a-rooms-desktop) for the separate
+desktop archive.
 
 Use an empty database on the new server. Import runs automatically before
 initial admin creation; later starts skip it when accounts already exist.

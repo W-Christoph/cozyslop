@@ -13,8 +13,8 @@ with the same code on the admin page and accepts it. From then on the room
 reconnects by itself whenever it or the hub restarts or the network drops.
 
 The default deployment stays as it is: one machine, rooms in
-`compose.yaml`. Rooms added by URL and token (README, "Adding a room
-without a restart") stay too, for rooms on the hub's own network.
+`compose.yaml`. You can also [add a room by URL and token](guide.md#adding-a-room-without-a-restart)
+on the hub's own network.
 
 ## Overview
 
@@ -72,8 +72,8 @@ settings still does.
 
 To start with the desktop of a room that ran elsewhere (the server's own
 room, say), import it first: `./cozycast.sh export-room` there, copy the
-file over, `./cozycast.sh import-room <file>` here, then connect ("Moving a
-room's desktop" in the README).
+file over, `./cozycast.sh import-room <file>` here, then connect
+([Moving a room's desktop](guide.md#moving-a-rooms-desktop)).
 
 ### What the admin does
 

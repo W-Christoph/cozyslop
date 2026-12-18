@@ -107,11 +107,11 @@ verification fields are preserved; a newly created admin is verified. It
 exits without starting listeners, rooms or the legacy import. It does not
 notify a separately running server's hub, so its session deletion cannot
 close room sockets already open in that process. See the
-[recovery instructions](../README.md#develop).
+[recovery instructions](guide.md#reset-the-admin-password).
 
 `cozycast export` and `cozycast import` move a server's data directory to
-another server (`server/internal/transfer`, "Moving the server" in the
-README). The export is a gzipped tar: a manifest first, then the database
+another server (`server/internal/transfer`, [Moving the server](guide.md#moving-the-server)).
+The export is a gzipped tar: a manifest first, then the database
 as `VACUUM INTO` copied it, so it is consistent while the server runs, then
 the other files (uploaded pictures, the tunnel's key, certificates). The
 import unpacks into a folder inside the data directory, checks the archive

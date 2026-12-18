@@ -112,7 +112,11 @@ for HTTPS: for the address 203.0.113.10, answer the domain question with
 `203-0-113-10.sslip.io` (or set `DOMAIN` to it in `.env`). The certificate
 is fetched on the first HTTPS request.
 
-A server with 1 GB of memory needs swap for the build:
+`start` and `update` pull the images that GitHub Actions builds for every
+commit on `main` (`.github/workflows/images.yml`, for amd64 and arm64), so
+the server builds nothing itself. It builds an image only for a commit CI
+has no image of (yet), or when the image's sources have changes not
+committed. That build needs swap on a server with 1 GB of memory:
 
 ```bash
 fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile

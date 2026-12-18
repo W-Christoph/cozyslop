@@ -413,9 +413,10 @@ How it is built:
 
 - The room image builds on neko's images, which exist for arm64 (checked:
   Firefox, the x264 encoder and the paths the room image uses are all
-  there; Debian 13, where its added packages exist for arm64 too). It is
-  built on the computer itself (`compose.node.yaml` has `build:`), so an
-  ARM computer builds its own.
+  there; Debian 13, where its added packages exist for arm64 too). CI
+  builds it and the agent for amd64 and arm64, and `./cozycast.sh` pulls
+  the computer's own; without one, the computer builds it
+  (`compose.node.yaml` has `build:`).
 - The server and agent images cross-compile: `docker buildx build
   --platform linux/arm64` works on an x86 machine without emulation
   (checked: arm64 binaries).

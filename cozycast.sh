@@ -12,7 +12,7 @@ usage() {
   cat <<'EOF'
 On the server:
   ./cozycast.sh setup            ask a few questions and write .env
-  ./cozycast.sh start            build and start (also after changing .env)
+  ./cozycast.sh start            get the images and start (also after changing .env)
   ./cozycast.sh stop
   ./cozycast.sh update           git pull, then start
   ./cozycast.sh status
@@ -43,6 +43,51 @@ EOF
 }
 
 die() { echo "$*" >&2; exit 1; }
+
+# The images: CI builds those of every commit on main and tags them with it
+# (.github/workflows/images.yml). They are pulled for the commit checked out
+# and named as the compose files have them, cozycast-server and so on: a
+# name that stays the same, as Compose recreates a container whose image is
+# named differently even if it is the same image, and every update would
+# restart the rooms. Built here when there is none to pull (a commit of
+# one's own, or CI not done yet) or its sources have changes not committed.
+OLD_IMAGES=()
+
+get_images() { # get_images <compose command>: the images of what it starts
+  local commit image service sources remote old
+  commit=$(git rev-parse HEAD 2>/dev/null) || commit=
+  for image in $("$@" config --images | grep -xE 'cozycast-(server|node|worker)' | sort -u); do
+    case $image in
+      cozycast-server) service=server sources="server web" ;;
+      cozycast-node) service=agent sources="server node" ;;
+      cozycast-worker) service=$(room_service) sources=worker ;;
+    esac
+    old=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null) || old=
+    remote=ghcr.io/w-christoph/$image:$commit
+    if [ -z "$commit" ] || [ -n "$(git status --porcelain -- $sources)" ]; then
+      "$@" build "$service"
+    elif docker pull "$remote" 2>/dev/null; then
+      docker tag "$remote" "$image"
+      docker image rm "$remote" > /dev/null
+    else
+      echo "No $remote to pull (yet): building $image here."
+      "$@" build "$service"
+    fi
+    [ -z "$old" ] || [ "$(docker image inspect -f '{{.Id}}' "$image")" = "$old" ] || OLD_IMAGES+=("$old")
+  done
+}
+
+# The images that get_images replaced, unless a container still uses one
+# (Docker would delete it even from under a running container) or it has
+# another name.
+prune_images() {
+  local old
+  for old in ${OLD_IMAGES[@]+"${OLD_IMAGES[@]}"}; do
+    [ -z "$(docker ps -aq --filter "ancestor=$old")" ] &&
+      [ "$(docker image inspect -f '{{len .RepoTags}}' "$old" 2>/dev/null)" = 0 ] &&
+      docker image rm "$old" > /dev/null || true
+  done
+}
 
 # The room for another server is its own compose project with its own
 # settings file, so both kinds of commands can share this script.
@@ -249,18 +294,22 @@ setup() {
 start() {
   find_role
   if [ "$ROLE" = node ]; then
-    node up -d --build
+    get_images node
+    node up -d
+    prune_images
     return
   fi
   room_memory
   room_swap
-  docker compose up -d --build
+  if on_demand; then get_images docker compose --profile room-default; else get_images docker compose; fi
+  docker compose up -d
   if on_demand; then
-    # Built and created, not started: that is the admin's button. A room
-    # that runs is left running.
-    docker compose --profile room-default create --build room-default
+    # Created, not started: that is the admin's button. A room that runs is
+    # left running.
+    docker compose --profile room-default create room-default
     echo "The server's own room is started and stopped under Admin > Rooms."
   fi
+  prune_images
 }
 
 stop() {
@@ -357,7 +406,9 @@ connect() {
     mv .env.node.new .env.node
   fi
   set_env .env.node COZYCAST_HUB "$1"
-  node up -d --build
+  get_images node
+  node up -d
+  prune_images
   echo
   echo "Below is the agent's log. The first time it shows a code: compare it"
   echo "under Admin > Rooms on $1 and accept. Ctrl+C stops watching; the room keeps running."

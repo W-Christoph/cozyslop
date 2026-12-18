@@ -66,7 +66,7 @@ get_images() { # get_images <compose command>: the images of what it starts
     remote=ghcr.io/w-christoph/$image:$commit
     if [ -z "$commit" ] || [ -n "$(git status --porcelain -- $sources)" ]; then
       "$@" build "$service"
-    elif docker pull "$remote" 2>/dev/null; then
+    elif docker pull "$remote" 2>/dev/null || { wait_for_ci "$commit" && docker pull "$remote" 2>/dev/null; }; then
       docker tag "$remote" "$image"
       docker image rm "$remote" > /dev/null
     else
@@ -75,6 +75,29 @@ get_images() { # get_images <compose command>: the images of what it starts
     fi
     [ -z "$old" ] || [ "$(docker image inspect -f '{{.Id}}' "$image")" = "$old" ] || OLD_IMAGES+=("$old")
   done
+}
+
+# A commit pushed a moment ago has no images yet: CI is still testing and
+# building it. Waits while GitHub says its run is queued or running, for 20
+# minutes at most, asking every 30 seconds (GitHub answers 60 times an hour
+# without an account). Fails if there is nothing to wait for: a commit not
+# on GitHub, a run that is over, or no answer.
+wait_for_ci() { # wait_for_ci <commit>
+  local waited=0 told='' runs
+  [ -n "$(git branch -r --contains "$1" 2>/dev/null)" ] || return 1
+  while [ $waited -lt 1200 ]; do
+    runs=$(curl -fsS "https://api.github.com/repos/W-Christoph/cozyslop/actions/runs?head_sha=$1" 2>/dev/null) || return 1
+    # A run appears a few seconds after the push.
+    if ! grep -qE '"status": *"(queued|in_progress|waiting|pending|requested)"' <<< "$runs"; then
+      [ $waited -lt 60 ] && grep -q '"total_count": *0' <<< "$runs" || { [ $waited -gt 0 ]; return; }
+    elif [ -z "$told" ]; then
+      echo "CI is still testing and building ${1:0:7}: waiting for its images (20 minutes at most)."
+      told=1
+    fi
+    sleep 30
+    waited=$((waited + 30))
+  done
+  return 1
 }
 
 # The images that get_images replaced, unless a container still uses one
@@ -349,7 +372,8 @@ logs() {
 update() {
   find_role
   git pull --ff-only
-  start
+  # The pull may have changed this script: the new one starts.
+  exec "./${0##*/}" start
 }
 
 # The Docker volume behind a compose volume, if there is one yet.

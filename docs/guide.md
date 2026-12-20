@@ -51,6 +51,10 @@ images for each commit on `main`. The start script pulls the images for
 your checkout. If an image is unavailable or you have local changes to
 its sources, the script builds that image locally.
 
+Firefox does not update itself in a room. GitHub Actions builds the room
+image anew every Monday with the current Firefox; `./cozycast.sh update`
+fetches it and restarts the room, also when there is no new commit.
+
 With a Git checkout, run `./cozycast.sh update` to pull the latest changes
 and start the services. A source ZIP has no Git history, so it builds
 locally and you need to download updates yourself.

@@ -3,7 +3,7 @@ package hub
 import (
 	"context"
 	"crypto/rand"
-	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -590,7 +590,7 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (*Client, error) {
 		}
 	}
 
-	c := &Client{ID: "c-" + randomID(), send: req.Send, kill: req.Kill, active: true,
+	c := &Client{ID: newClientID(), send: req.Send, kill: req.Kill, active: true,
 		sessionHash: slices.Clone(id.SessionHash), ip: id.IP}
 	now := time.Now().UnixMilli()
 
@@ -1322,12 +1322,16 @@ func mergeGrant(a, b *rights.Grant) *rights.Grant {
 	return &rights.Grant{Remote: a.Remote || b.Remote, Image: a.Image || b.Image, Upload: a.Upload || b.Upload}
 }
 
+// newClientID is also the tab's neko member id. neko refuses one that ends in
+// "-", so randomID is hex, not base64url.
+func newClientID() string { return "c-" + randomID() }
+
 func randomID() string {
 	b := make([]byte, 9)
 	if _, err := rand.Read(b); err != nil {
 		panic(err)
 	}
-	return base64.RawURLEncoding.EncodeToString(b)
+	return hex.EncodeToString(b)
 }
 
 // Settings returns the room's current settings.

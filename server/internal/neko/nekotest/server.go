@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -21,6 +22,9 @@ import (
 	"cozycast/internal/neko"
 	"github.com/coder/websocket"
 )
+
+// memberID is what neko (since 3.2) takes as a member's id.
+var memberID = regexp.MustCompile(`^[\p{L}\p{N}_]([\p{L}\p{N}._-]{0,62}[\p{L}\p{N}_])?$`)
 
 type member struct {
 	password string
@@ -319,6 +323,10 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.calls[len(s.calls)-1].MemberID = in.Username
+		if !memberID.MatchString(in.Username) {
+			http.Error(w, "bad username", http.StatusBadRequest)
+			return
+		}
 		if _, exists := s.members[in.Username]; exists {
 			http.Error(w, "member exists", http.StatusConflict)
 			return

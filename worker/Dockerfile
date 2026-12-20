@@ -2,9 +2,23 @@
 # the Ristretto image viewer.
 # Capture, encoding, WebRTC and input are handled by neko itself; this image
 # only adds the apps we want on the desktop.
-ARG NEKO_VERSION=3.1.6
+ARG NEKO_VERSION=3.2.0
 
-FROM ghcr.io/m1k1o/neko/firefox:${NEKO_VERSION} AS firefox
+# The current Firefox, from Mozilla: the one in neko's Firefox image is as old
+# as neko's release. It does not update itself in the room; CI builds this
+# image anew every week (.github/workflows/images.yml).
+FROM ghcr.io/m1k1o/neko/xfce:${NEKO_VERSION} AS firefox
+RUN set -eux; \
+    sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends xz-utils; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) os=linux64 ;; \
+        arm64) os=linux64-aarch64 ;; \
+        *) echo "no Firefox for this architecture"; exit 1 ;; \
+    esac; \
+    wget -nv -O /tmp/firefox.tar.xz "https://download.mozilla.org/?product=firefox-latest&os=$os&lang=en-US"; \
+    tar -xf /tmp/firefox.tar.xz -C /usr/lib --no-same-owner
 
 FROM ghcr.io/m1k1o/neko/xfce:${NEKO_VERSION}
 
@@ -41,13 +55,12 @@ RUN sed -i \
     grep -q 'value="Greybird-dark"' /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
 COPY --chmod=0644 xfce/xfwm4.xml /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
 
-# Reuse neko's Firefox build instead of downloading it again. Both images share
-# the same base, so the runtime libraries already match.
 COPY --from=firefox /usr/lib/firefox /usr/lib/firefox
-COPY --from=firefox --chown=cozycast:cozycast /home/neko/.mozilla /home/cozycast/.mozilla
 # Downloads is a volume; creating it here gives fresh volumes the right owner.
 RUN ln -s /usr/lib/firefox/firefox /usr/bin/firefox && \
-    install -d -o cozycast -g cozycast /home/cozycast/Downloads
+    install -d -o cozycast -g cozycast /home/cozycast/Downloads /home/cozycast/.mozilla \
+        /home/cozycast/.mozilla/firefox /home/cozycast/.mozilla/firefox/profile.default
+COPY --chown=cozycast:cozycast --chmod=0644 firefox/profiles.ini /home/cozycast/.mozilla/firefox/profiles.ini
 
 # Explicit modes: Firefox runs as neko and must be able to read these,
 # whatever permissions the files have in the checkout.

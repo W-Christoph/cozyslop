@@ -2,6 +2,8 @@
 # (node) and room (worker) images for amd64 and arm64 and pushes them to
 # ghcr.io, tagged with the commit and "latest". ./cozycast.sh start and update
 # pull the image of the commit checked out instead of building it there.
+# Once a week, and when started by hand, the room image of the newest commit is
+# built anew, without the cache: for the current Firefox.
 name: images
 
 on:
@@ -9,6 +11,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
 
 # A newer push makes an older run pointless: servers update to the newest commit.
 concurrency:
@@ -93,5 +97,6 @@ jobs:
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          no-cache: ${{ matrix.name == 'worker' && github.event_name != 'push' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}

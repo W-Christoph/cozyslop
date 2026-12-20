@@ -408,6 +408,14 @@ func TestNekoTokens(t *testing.T) {
 	}
 }
 
+// neko refuses some ids (see nekotest); a tab with one would get no desktop.
+func TestNekoTakesEveryMemberID(t *testing.T) {
+	f := newFixture(t, store.RoomSettings{})
+	for range 500 {
+		requireOK(t, f.r.neko.CreateMember(f.ctx, newClientID(), "pw", neko.Profile{}))
+	}
+}
+
 func TestNekoUnavailable(t *testing.T) {
 	for _, entry := range []string{"join", "request"} {
 		t.Run(entry, func(t *testing.T) {

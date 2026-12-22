@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -122,7 +123,7 @@ func TestPairingEndToEnd(t *testing.T) {
 	}()
 	// Media: the server's public port is on 127.0.0.1, the room's neko
 	// (an echo here) on 127.0.0.2 behind the agent, both on the same port.
-	mediaPort := freeUDPPort(t)
+	mediaPort := freeMediaPort(t)
 	media := &fwd.Ports{Host: "127.0.0.1", Dial: tun.DialContext}
 	publicIP := netip.MustParseAddr("203.0.113.10")
 	api := httpapi.New(httpapi.Deps{Store: db, Auth: auth.New(db, false), Hub: h, Tunnel: tun, BuildRoom: roomBuilder(cfg, tun),
@@ -358,6 +359,36 @@ func TestPairingEndToEnd(t *testing.T) {
 	if call("GET", "/api/admin/pairing", nil, &pending); len(pending) != 0 {
 		t.Fatalf("asked again: %+v", pending)
 	}
+}
+
+// freeMediaPort is free for UDP and TCP on both ends' addresses, and below
+// the ports the system gives to outgoing connections: one of those could
+// take it before the test does.
+func freeMediaPort(t *testing.T) int {
+	t.Helper()
+	free := func(port int) bool {
+		for _, host := range []string{"127.0.0.1", "127.0.0.2"} {
+			addr := net.JoinHostPort(host, fmt.Sprint(port))
+			pc, err := net.ListenPacket("udp", addr)
+			if err != nil {
+				return false
+			}
+			defer pc.Close()
+			l, err := net.Listen("tcp", addr)
+			if err != nil {
+				return false
+			}
+			defer l.Close()
+		}
+		return true
+	}
+	for range 100 {
+		if port := 20000 + rand.IntN(12000); free(port) {
+			return port
+		}
+	}
+	t.Fatal("no free media port")
+	return 0
 }
 
 // echoMedia stands in for neko's media port: UDP and TCP, answering

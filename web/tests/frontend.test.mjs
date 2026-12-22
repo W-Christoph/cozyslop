@@ -1987,7 +1987,7 @@ test('login shows the password reset confirmation', (t) => {
   assert.equal(named(f.render(LoginPage), 'Notice').props.children, 'Password changed. Log in with your new password.')
 })
 
-const pairingRequest = { id: 'r1', name: 'home', code: 'K7F2-9QXD', ip: '203.0.113.7', createdAt: Date.now() - 3 * 60_000, expiresAt: Date.now() + 7 * 60_000 }
+const pairingRequest = { id: 'r1', name: 'home', code: 'K7F2-9QXD-M3TB-60WN', ip: '203.0.113.7', createdAt: Date.now() - 3 * 60_000, expiresAt: Date.now() + 7 * 60_000 }
 
 test('pairing requests show code, name and origin, refresh often, and hide when there are none', async (t) => {
   const f = fixture(t)
@@ -1998,7 +1998,7 @@ test('pairing requests show code, name and origin, refresh often, and hide when 
   const section = render()
   assert.equal(section.props.title, 'Requests')
   const item = nodes(section).find(n => n.type === 'li')
-  assert.ok(nodes(item).some(n => n.props?.children === 'K7F2-9QXD'))
+  assert.ok(nodes(item).some(n => n.props?.children === 'K7F2-9QXD-M3TB-60WN'))
   assert.ok(nodes(item).some(n => n.props?.children === 'home'))
   assert.match(JSON.stringify(nodes(item).find(n => n.props?.class?.includes?.('meta'))?.props.children), /203\.0\.113\.7.*3 min ago/)
   assert.deepEqual([...intervals.values()].map(([, ms]) => ms), [3_000])
@@ -2017,7 +2017,7 @@ test('accepting names a new room, or gives a paired room a new computer', async 
   } })
   const props = { mode: 'accept', request: pairingRequest, rooms: [configuredRoom], onClose() {}, onDone: room => done.push(room) }
   let render = () => f.render(PairingAnswer, props)
-  assert.ok(nodes(render()).some(n => n.props?.children === 'K7F2-9QXD'), 'the code is shown to compare')
+  assert.ok(nodes(render()).some(n => n.props?.children === 'K7F2-9QXD-M3TB-60WN'), 'the code is shown to compare')
   assert.equal(named(render(), 'RadioCards'), undefined, 'no paired room to replace')
   assert.equal(fieldInput(render(), 'Room name').props.value, 'home')
   fieldInput(render(), 'Room name').props.onInput({ currentTarget: { value: 'bad name' } })

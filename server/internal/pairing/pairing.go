@@ -20,16 +20,18 @@ import (
 	"cozycast/internal/tunnel"
 )
 
-// Code is what both sides show: 40 bits of a hash over both public keys and
+// Code is what both sides show: 80 bits of a hash over both public keys and
 // the request's nonce, so a key swapped on the way gives different codes.
+// Whoever swaps keys also picks the nonce the computer gets and can try many:
+// 40 bits, as it once was, could be matched while the request waits.
 func Code(hubKey, nodeKey tunnel.Key, nonce []byte) string {
 	h := sha256.New()
 	h.Write([]byte("cozycast-pair"))
 	h.Write(hubKey[:])
 	h.Write(nodeKey[:])
 	h.Write(nonce)
-	s := crockford.EncodeToString(h.Sum(nil)[:5])
-	return s[:4] + "-" + s[4:]
+	s := crockford.EncodeToString(h.Sum(nil)[:10])
+	return s[:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:]
 }
 
 // Crockford's base32: no I, L, O or U, easy to read out loud.

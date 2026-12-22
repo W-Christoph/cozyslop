@@ -20,7 +20,8 @@ On the server:
 
 On a computer that runs a room for a server elsewhere:
   ./cozycast.sh connect <server> start the room and show the code to accept
-                                 under Admin > Rooms, e.g. connect cozy.example.com;
+                                 under Admin > Rooms, e.g. connect cozy.example.com
+                                 (http://... for a server without HTTPS);
                                  the first time it asks what the room starts
                                  with and writes .env.node
   ./cozycast.sh start | stop | update | status   (start also after changing .env.node)

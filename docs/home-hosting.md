@@ -54,8 +54,8 @@ docker compose -f compose.node.yaml logs -f agent
 ```
 
 ```
-Pairing with cozy.example.com as "christoph-pc".
-Code: K7F2-9QXD
+Pairing with https://cozy.example.com as "christoph-pc".
+Code: K7F2-9QXD-M3TB-60WN
 Ask an admin to accept this code under Admin > Rooms. Waiting...
 Accepted as room "christoph-pc". Tunnel up, room starting.
 ```
@@ -95,18 +95,23 @@ list.
 Both sides compute it from the same three values:
 
 ```
-code = first 40 bits of SHA-256("cozycast-pair" || hubKey || nodeKey || nonce),
-       Crockford base32, shown as XXXX-XXXX
+code = first 80 bits of SHA-256("cozycast-pair" || hubKey || nodeKey || nonce),
+       Crockford base32, shown as XXXX-XXXX-XXXX-XXXX
 ```
 
 `hubKey` and `nodeKey` are the two WireGuard public keys and `nonce` is
 random per request, from the hub. If anyone in between swapped a key, the
-two codes differ. With a domain (HTTPS) TLS already proves the hub's
-identity; without one the code is the only check, so the agent warns
-when pairing over plain HTTP:
+two codes differ. Compare all of it: whoever swaps keys can also try
+nonces until a few characters match, but not 80 bits. (An agent from before
+December 2026 shows only the first half; update it.)
+
+With a domain (HTTPS) TLS already proves the hub's identity; without one
+the code is the only check. So the agent uses plain HTTP only when the
+address says so (`http://203.0.113.10`), and warns. It never falls back to
+it: someone in between could force that by blocking HTTPS.
 
 ```
-Warning: cozy.example.com is plain HTTP. Compare the code carefully;
+Warning: http://203.0.113.10 is plain HTTP. Compare the code carefully;
 anyone between you and the server could otherwise pose as it.
 ```
 

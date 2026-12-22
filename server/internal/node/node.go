@@ -138,13 +138,15 @@ func writeFile(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// hubURLs are the addresses to try: as given, or HTTPS before plain HTTP.
-func hubURLs(hub string) []string {
+// hubURL is the server's address: HTTPS unless given otherwise. It never
+// falls back to plain HTTP by itself: anyone on the way could force that by
+// blocking HTTPS, and then pose as the server.
+func hubURL(hub string) string {
 	hub = strings.TrimRight(strings.TrimSpace(hub), "/")
 	if strings.Contains(hub, "://") {
-		return []string{hub}
+		return hub
 	}
-	return []string{"https://" + hub, "http://" + hub}
+	return "https://" + hub
 }
 
 type pairAnswer struct {
@@ -216,29 +218,30 @@ func pair(ctx context.Context, cfg *Config, st *state) error {
 	}
 }
 
-// requestPairing files the request, trying HTTPS before plain HTTP and
-// retrying while the server cannot be reached.
+// requestPairing files the request, retrying while the server cannot be
+// reached.
 func requestPairing(ctx context.Context, client *http.Client, cfg *Config, pub tunnel.Key) (string, pairAnswer, error) {
 	body, _ := json.Marshal(map[string]string{"name": cfg.Name, "nodeKey": pub.String()})
+	base := hubURL(cfg.Hub)
+	hinted := strings.Contains(cfg.Hub, "://")
 	for {
-		var lastErr error
-		for _, base := range hubURLs(cfg.Hub) {
-			var ans pairAnswer
-			status, err := doJSON(ctx, client, http.MethodPost, base+"/api/nodes/pair", "", body, &ans)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			switch {
-			case status == http.StatusCreated:
-				return base, ans, nil
-			case status == http.StatusTooManyRequests:
-				lastErr = errors.New(ans.Error)
-			default:
-				return "", ans, fmt.Errorf("the server refused: %s", ans.Error)
-			}
+		var ans pairAnswer
+		status, err := doJSON(ctx, client, http.MethodPost, base+"/api/nodes/pair", "", body, &ans)
+		switch {
+		case err != nil:
+		case status == http.StatusCreated:
+			return base, ans, nil
+		case status == http.StatusTooManyRequests:
+			err = errors.New(ans.Error)
+			hinted = true // reached
+		default:
+			return "", ans, fmt.Errorf("the server refused: %s", ans.Error)
 		}
-		cfg.say("Cannot reach %s (%v); retrying.", cfg.Hub, lastErr)
+		cfg.say("Cannot reach %s (%v); retrying.", base, err)
+		if !hinted {
+			cfg.say("If this server has no HTTPS, give its address as http://%s instead.", strings.TrimPrefix(base, "https://"))
+			hinted = true
+		}
 		if err := sleep(ctx, cfg.RetryEvery*6); err != nil {
 			return "", pairAnswer{}, err
 		}

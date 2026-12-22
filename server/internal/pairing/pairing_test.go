@@ -35,7 +35,7 @@ func TestCode(t *testing.T) {
 	hub, node := key(t), key(t)
 	nonce := []byte("0123456789abcdef")
 	code := Code(hub, node, nonce)
-	if !regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`).MatchString(code) {
+	if !regexp.MustCompile(`^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$`).MatchString(code) {
 		t.Fatalf("code %q", code)
 	}
 	if Code(hub, node, nonce) != code {

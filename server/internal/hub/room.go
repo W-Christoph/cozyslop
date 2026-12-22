@@ -75,12 +75,21 @@ type Room struct {
 	// Taken before mu, never while holding it.
 	chatMu diag.Mutex
 
+	// refreshMu lets one change of accounts, permissions or settings at a
+	// time be read and applied: an older read never lands on a newer one.
+	// Taken before mu, never while holding it.
+	refreshMu sync.Mutex
+
 	mu       diag.Mutex
 	settings store.RoomSettings
-	members  map[string]*member // by identity key
-	clients  map[string]*Client // by client id
-	tokens   map[string]*Client // by the neko session token issued to the tab
-	hostID   string             // neko session id (= client id) holding the remote
+	// accessGen counts what may have taken someone's access (a ban, an
+	// ended session, changed rights), after it is in the database. A join
+	// that read the database before the latest one reads it again.
+	accessGen uint64
+	members   map[string]*member // by identity key
+	clients   map[string]*Client // by client id
+	tokens    map[string]*Client // by the neko session token issued to the tab
+	hostID    string             // neko session id (= client id) holding the remote
 	// Who holds the remote once neko has handled the request or release
 	// last passed on to it ("" = nobody); counts until neko reports that,
 	// or claimUntil. See NekoControl.
@@ -554,13 +563,39 @@ type JoinRequest struct {
 	Kill       func()
 }
 
-// Join admits a new tab, sends it the welcome message and announces it.
-func (r *Room) Join(ctx context.Context, req JoinRequest) (*Client, error) {
+// admission is what a joining tab may do, as read from the database while
+// the room's accessGen was gen.
+type admission struct {
+	in   rights.Input
+	gen  uint64
+	used bool // a use of the access invite is taken
+}
+
+// readAccess reads into a who is joining and what they may do here, and
+// takes a use of their access invite if that is not done yet. The identity
+// was found before the join: its session may have ended since.
+func (r *Room) readAccess(ctx context.Context, req JoinRequest, a *admission) error {
+	r.mu.Lock()
+	a.gen = r.accessGen
+	r.mu.Unlock()
+
 	id := req.Identity
-	in := rights.Input{User: id.User, Now: time.Now().Unix()}
+	in := rights.Input{Now: time.Now().Unix(), Grant: a.in.Grant}
 	var err error
 	if id.User != nil {
-		in.Perm, err = r.hub.store.Permission(ctx, r.Name, id.User.ID)
+		reason := "session"
+		if len(id.SessionHash) > 0 {
+			in.User, err = r.hub.store.SessionUserReadOnly(ctx, id.SessionHash)
+		} else {
+			reason = "deleted"
+			in.User, err = r.hub.store.UserByID(ctx, id.User.ID)
+		}
+		if errors.Is(err, store.ErrNotFound) || (err == nil && in.User.Disabled) {
+			return &DeniedError{rights.Denial{Reason: reason}}
+		}
+		if err == nil {
+			in.Perm, err = r.hub.store.Permission(ctx, r.Name, id.User.ID)
+		}
 	} else {
 		in.AnonBan, err = r.hub.store.AnonBan(ctx, r.Name, id.AnonID, id.IP)
 		if errors.Is(err, store.ErrNotFound) {
@@ -568,9 +603,10 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (*Client, error) {
 		}
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if req.AccessCode != "" {
+	if req.AccessCode != "" && !a.used {
+		in.Grant = nil
 		inv, err := r.hub.store.Invite(ctx, req.AccessCode)
 		if err == nil && inv.Temporary && inv.Room == r.Name && inv.Valid(in.Now) {
 			in.Grant = &rights.Grant{Remote: inv.Remote, Image: inv.Image, Upload: inv.Upload}
@@ -581,28 +617,58 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (*Client, error) {
 	in.Room = r.settings
 	r.mu.Unlock()
 	if d := rights.Admit(in); d != nil {
-		return nil, &DeniedError{*d}
+		return &DeniedError{*d}
 	}
-	// Count the access invite only once it actually let someone in.
-	if in.Grant != nil {
+	// Count the access invite only once it would actually let someone in.
+	if in.Grant != nil && !a.used {
 		_, err := r.hub.store.UseAccessInvite(ctx, req.AccessCode, r.Name)
 		if errors.Is(err, store.ErrInvalidInvite) {
 			in.Grant = nil
 			if d := rights.Admit(in); d != nil {
-				return nil, &DeniedError{*d}
+				return &DeniedError{*d}
 			}
 		} else if err != nil {
-			return nil, err
+			return err
+		} else {
+			a.used = true
 		}
 	}
+	a.in = in
+	return nil
+}
+
+// Join admits a new tab, sends it the welcome message and announces it.
+func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error) {
+	id := req.Identity
+	var a admission
+	defer func() {
+		if err == nil || !a.used {
+			return
+		}
+		// Nobody came in on it, perhaps because the tab hung up.
+		if err := r.hub.store.ReturnAccessInvite(context.WithoutCancel(ctx), req.AccessCode); err != nil {
+			r.log.Warn("return an invite's use", "err", err)
+		}
+	}()
+	for {
+		if err := r.readAccess(ctx, req, &a); err != nil {
+			return nil, err
+		}
+		r.chatMu.Lock()
+		r.mu.Lock()
+		if r.accessGen == a.gen {
+			break
+		}
+		// Something was revoked while we read: what we know may be old.
+		r.mu.Unlock()
+		r.chatMu.Unlock()
+	}
+	defer r.chatMu.Unlock()
+	in := a.in
 
 	c := &Client{ID: newClientID(), send: req.Send, kill: req.Kill, active: true,
 		sessionHash: slices.Clone(id.SessionHash), ip: id.IP}
 	now := time.Now().UnixMilli()
-
-	r.chatMu.Lock()
-	defer r.chatMu.Unlock()
-	r.mu.Lock()
 	select {
 	case <-r.removed.Done():
 		r.mu.Unlock()
@@ -617,7 +683,7 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (*Client, error) {
 		m = &member{key: key, anonID: id.AnonID, joinedAt: now, clients: make(map[string]*Client)}
 		r.members[key] = m
 	}
-	m.user, m.perm = id.User, in.Perm
+	m.user, m.perm = in.User, in.Perm
 	if in.Grant != nil {
 		m.grant = mergeGrant(m.grant, in.Grant)
 	}
@@ -733,36 +799,47 @@ func (r *Room) pushRightsLocked(m *member) []*Client {
 	return clients
 }
 
-// refreshUser re-reads an account and its permission in this room.
+// refreshUser re-reads an account and its permission in this room. The
+// change is made: it is applied even if whoever made it has hung up.
 func (r *Room) refreshUser(ctx context.Context, userID int64) {
+	ctx = context.WithoutCancel(ctx)
 	key := "u:" + strconv.FormatInt(userID, 10)
+	r.syncNeko(ctx, r.applyUser(ctx, key, userID))
+}
+
+// applyUser is refreshUser without neko: it returns the tabs whose neko
+// member must be updated.
+func (r *Room) applyUser(ctx context.Context, key string, userID int64) []*Client {
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
 	r.mu.Lock()
+	r.accessGen++
 	_, present := r.members[key]
 	r.mu.Unlock()
 	if !present {
-		return
+		return nil
 	}
 
 	u, err := r.hub.store.UserByID(ctx, userID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && u.Disabled) {
 		r.kick(key, kickedMsg{Type: "kicked", Reason: "deleted"})
-		return
+		return nil
 	}
 	if err != nil {
 		r.log.Warn("refresh user", "err", err)
-		return
+		return nil
 	}
 	perm, err := r.hub.store.Permission(ctx, r.Name, userID)
 	if err != nil {
 		r.log.Warn("refresh permission", "err", err)
-		return
+		return nil
 	}
 
 	r.mu.Lock()
 	m := r.members[key]
 	if m == nil {
 		r.mu.Unlock()
-		return
+		return nil
 	}
 	before := r.userLocked(m)
 	left := u.WatchlogOff != m.user.WatchlogOff
@@ -782,7 +859,7 @@ func (r *Room) refreshUser(ctx context.Context, userID int64) {
 	if d := rights.Admit(in); d != nil {
 		r.kickLocked(m, kickedMsg{Type: "kicked", Reason: d.Reason, BannedUntil: d.BannedUntil})
 		r.mu.Unlock()
-		return
+		return nil
 	}
 	var resync []*Client
 	if r.recomputeLocked(m) {
@@ -793,7 +870,7 @@ func (r *Room) refreshUser(ctx context.Context, userID int64) {
 		resync = m.clientList() // the neko display name may have changed
 	}
 	r.mu.Unlock()
-	r.syncNeko(ctx, resync)
+	return resync
 }
 
 // AnonGrant is what an admin gave an anonymous person in this room.
@@ -846,10 +923,14 @@ func (r *Room) AnonGrants() []AnonGrant {
 	return list
 }
 
-// reloadSettings applies changed room settings to everyone present.
+// reloadSettings applies changed room settings to everyone present, even
+// if whoever changed them has hung up.
 func (r *Room) reloadSettings(ctx context.Context) {
+	ctx = context.WithoutCancel(ctx)
+	r.refreshMu.Lock()
 	s, err := r.hub.store.RoomSettings(ctx, r.Name)
 	if err != nil {
+		r.refreshMu.Unlock()
 		r.log.Warn("reload room settings", "err", err)
 		return
 	}
@@ -859,6 +940,7 @@ func (r *Room) reloadSettings(ctx context.Context) {
 	screenChanged := s.Screen != r.settings.Screen
 	stream := r.streamLocked()
 	r.settings = s
+	r.accessGen++
 	r.broadcastLocked(settingsMsg{Type: "room_settings", Settings: r.publicSettingsLocked()}, nil)
 	r.pinStreamLocked(stream)
 	var resync []*Client
@@ -875,6 +957,7 @@ func (r *Room) reloadSettings(ctx context.Context) {
 		}
 	}
 	r.mu.Unlock()
+	r.refreshMu.Unlock()
 
 	if ownershipChanged {
 		if err := r.neko.SetImplicitHosting(ctx, !s.RemoteOwnership); err != nil {
@@ -926,12 +1009,15 @@ func (r *Room) Ban(ctx context.Context, key string, until *int64) error {
 		return err
 	}
 	msg := kickedMsg{Type: "kicked", Reason: "banned", BannedUntil: until}
-	if user != nil {
-		r.kick(key, msg)
-		return nil
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.accessGen++
+	if user != nil {
+		if m := r.members[key]; m != nil {
+			r.kickLocked(m, msg)
+		}
+		return nil
+	}
 	for _, m := range r.members {
 		if m.user != nil {
 			continue

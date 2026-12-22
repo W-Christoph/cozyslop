@@ -135,6 +135,13 @@ func (s *Store) UseAccessInvite(ctx context.Context, code, room string) (*Invite
 	return out, nil
 }
 
+// ReturnAccessInvite gives back a use taken by UseAccessInvite that let
+// nobody in.
+func (s *Store) ReturnAccessInvite(ctx context.Context, code string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE invites SET uses = uses - 1 WHERE code = ? AND uses > 0", code)
+	return err
+}
+
 // RedeemInvite grants an account invite, counting each user's redemption once.
 func (s *Store) RedeemInvite(ctx context.Context, code string, userID int64) (*Invite, error) {
 	var out *Invite

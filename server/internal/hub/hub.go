@@ -201,6 +201,7 @@ func (h *Hub) UserChanged(ctx context.Context, userID int64) {
 func (h *Hub) EndSessions(userID int64, sessionHash []byte) {
 	for _, r := range h.Rooms() {
 		r.mu.Lock()
+		r.accessGen++
 		for _, c := range r.clients {
 			if c.m.user == nil {
 				continue

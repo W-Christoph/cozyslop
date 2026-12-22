@@ -19,6 +19,9 @@ func TestEndSessionsAcrossRooms(t *testing.T) {
 			other.SessionHash = []byte("other account")
 			anonymous := anon("anon")
 			anonymous.SessionHash = first.SessionHash
+			for _, id := range []auth.Identity{first, second, other} {
+				requireOK(t, f.s.CreateSession(f.ctx, id.SessionHash, id.User.ID))
+			}
 			type tab struct {
 				room    *Room
 				client  *Client

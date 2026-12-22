@@ -1,7 +1,7 @@
 # TODO
 
 From the full-codebase review on 2026-10-03 (three Codex runs, every file
-read; findings checked against the code). State as of 2026-10-19.
+read; findings checked against the code). State as of 2026-12-22.
 
 ## 0. Open: diagnostics (2026-11-23)
 
@@ -62,10 +62,8 @@ checks on the real server.
 
 - [ ] Set `DOMAIN` in `.env` (or put TLS in front). Without it, logins go
       over plain HTTP.
-- [ ] Rebuild both images: `docker compose up -d --build`. The room image
-      changed (`entrypoint.sh` derives the room's neko token,
-      `import-home.sh`), and the room now needs `COZYCAST_ROOM` and its own
-      network, as in `compose.yaml`.
+- [ ] Update with `./cozycast.sh update`: it pulls the images CI built for
+      the commit (a source ZIP builds them itself).
 - [ ] Restart a room while people watch (`docker compose restart
       room-default`): the desktop comes back by itself, and in a room without
       remote ownership the remote can be taken over again.
@@ -73,16 +71,15 @@ checks on the real server.
 ## 2. Open: worth fixing, not blocking
 
 Moderation and rights
-- [ ] Join and permission-refresh races can admit a user, or restore a right,
-      just after it was revoked. Same window: a room socket authenticated
-      just before a logout can still join just after it.
-- [ ] A failed join can still consume a limited invite use.
 - [ ] A personal stream choice ("unless that feature is enabled"): a room
       setting that lets the proxy pass a viewer's own pipeline choice. Today
       every viewer is pinned to the room's stream (`docs/ideas.md`).
 
 Frontend
 - [ ] The chat draft is cleared before the server accepts the message.
+- [ ] Phones: the chat input is said to scroll (reported by one person, not
+      reproduced). Perhaps iOS Safari zooming in on a field whose text is
+      under 16px (it is 15px).
 
 UI: left over after the redesign follow-up of 2026-10-05
 - [ ] The type scale in `tokens.css` names the sizes in use (13 steps,
@@ -101,7 +98,15 @@ Housekeeping
       are never reconciled.
 - [ ] Legacy avatar import cannot resume after a crash.
 
-## 3. Done on 2026-10-19
+## 3. Done on 2026-12-22
+
+- [x] A join that overlaps a ban, a logout or a changed right reads the
+      account, its session and its rights again before it lets the tab in;
+      changes to one room are read and applied one at a time, and also when
+      the admin's request was cut off (`Room.accessGen`, `refreshMu`).
+- [x] A join that fails gives the invite's use back.
+
+## 4. Done on 2026-10-19
 
 Chat
 - [x] Chat view: pausing (or Sound only, or an offline desktop) puts the
@@ -122,7 +127,7 @@ Chat
 - [x] The muted icon no longer shows for a moment when pausing (the icons
       are loaded up front).
 
-## 4. Done on 2026-10-10
+## 5. Done on 2026-10-10
 
 - [x] `./cozycast.sh setup` writes `.env` as a copy of `.env.example` and
       asks what a room starts with (desktop size, bitrate, stream size,
@@ -145,7 +150,7 @@ Chat
       and a room restart in between; not through the tunnel to a room on
       another computer, and not with a video playing.
 
-## 5. Done on 2026-10-05
+## 6. Done on 2026-10-05
 
 Chat
 - [x] A message keeps its author's picture after the author has left; a
@@ -194,7 +199,7 @@ The leftovers of the UI redesign (four Codex runs, each reviewed)
 - [x] `tests/chat-browser.cjs` passes again; new optional browser tests:
       `design-system-browser.cjs`, `ux-browser.cjs`, `contrast-browser.cjs`.
 
-## 6. Done on 2026-10-04
+## 7. Done on 2026-10-04
 
 - [x] Stream settings offer only 16:9 resolutions.
 - [x] Passwords over 72 bytes are refused (400) wherever a password is set,
@@ -259,7 +264,7 @@ The leftovers of the UI redesign (four Codex runs, each reviewed)
 - Decided: Tab stays with the desktop while holding the remote; a keyboard
   way out is an idea for later (`docs/ideas.md`).
 
-## 7. Done on 2026-10-03
+## 8. Done on 2026-10-03
 
 - [x] Anonymous impersonation: the public `a:<id>` was the `cozy_anon`
       cookie; it is now a hash of it.

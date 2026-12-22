@@ -103,7 +103,7 @@ func (r *Room) postHelper(ctx context.Context, address string) (int, error) {
 		return 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+r.playToken)
-	res, err := (&http.Client{Timeout: 15 * time.Second, Transport: r.helperTransport(false)}).Do(req)
+	res, err := neko.HTTPClient(15*time.Second, r.helperTransport(false)).Do(req)
 	if err != nil {
 		return 0, err
 	}

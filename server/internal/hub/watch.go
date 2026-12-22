@@ -18,6 +18,7 @@ import (
 	"cozycast/internal/anilist"
 	"cozycast/internal/diag"
 	"cozycast/internal/episode"
+	"cozycast/internal/neko"
 	"cozycast/internal/store"
 )
 
@@ -1029,7 +1030,7 @@ func fetchPlayStatus(ctx context.Context, transport http.RoundTripper, url, toke
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	// The helper sits next to neko, reached the same way.
-	res, err := (&http.Client{Timeout: watchInterval, Transport: transport}).Do(req)
+	res, err := neko.HTTPClient(watchInterval, transport).Do(req)
 	if err != nil {
 		return st, err
 	}

@@ -392,7 +392,7 @@ func fetchTitle(ctx context.Context, transport http.RoundTripper, url string) st
 		return ""
 	}
 	// The helper sits next to neko, reached the same way.
-	res, err := (&http.Client{Timeout: titleInterval, Transport: transport}).Do(req)
+	res, err := neko.HTTPClient(titleInterval, transport).Do(req)
 	if err != nil {
 		return ""
 	}

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -203,6 +204,56 @@ func TestNekoProxyDownloads(t *testing.T) {
 	}
 	if got := p.status("DELETE", "/neko/default/api/filetransfer?filename=x&token="+token); got != 404 {
 		t.Fatalf("delete: status %d", got)
+	}
+}
+
+// Whoever holds the remote can answer in neko's place: a file transfer must
+// not hand the room the visitor's login, nor let it act as this site.
+func TestFileTransfersKeepTheLoginFromTheRoom(t *testing.T) {
+	p := newProxyTest(t, store.RoomSettings{DefaultUpload: true})
+	seen := make(chan http.Header, 1)
+	p.fake.OnTransfer = func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Clone()
+		h := w.Header()
+		h.Set("Set-Cookie", "cozy_session=planted; Path=/")
+		h.Set("Clear-Site-Data", `"cookies"`)
+		h.Set("Location", "https://example.com/")
+		h.Set("Content-Type", "text/html")
+		h.Set("Content-Range", "bytes 0-1/4")
+		io.WriteString(w, "<script>")
+	}
+	_, _, token := p.join()
+
+	for _, method := range []string{"GET", "POST"} {
+		req, _ := http.NewRequestWithContext(p.ctx, method, p.srv.URL+"/neko/default/api/filetransfer?filename=x&token="+token, strings.NewReader("data"))
+		for name, value := range map[string]string{
+			"Cookie": "cozy_session=secret", "Authorization": "Bearer secret", "Referer": p.srv.URL + "/reset/secret",
+			"Origin": p.srv.URL, "Content-Type": "multipart/form-data; boundary=x", "Range": "bytes=0-1",
+		} {
+			req.Header.Set(name, value)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		got := <-seen
+		for _, name := range []string{"Cookie", "Authorization", "Referer", "Origin"} {
+			if v := got.Get(name); v != "" {
+				t.Errorf("%s: the room got %s: %s", method, name, v)
+			}
+		}
+		if got.Get("Content-Type") != "multipart/form-data; boundary=x" || got.Get("Range") != "bytes=0-1" {
+			t.Errorf("%s: the room got %v, want the type and range", method, got)
+		}
+		for _, name := range []string{"Set-Cookie", "Clear-Site-Data", "Location"} {
+			if v := res.Header.Get(name); v != "" {
+				t.Errorf("%s: the browser got %s: %s", method, name, v)
+			}
+		}
+		if res.Header.Get("Content-Security-Policy") != "sandbox" || res.Header.Get("X-Content-Type-Options") != "nosniff" || res.Header.Get("Content-Range") != "bytes 0-1/4" {
+			t.Errorf("%s: the browser got %v", method, res.Header)
+		}
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"cozycast/internal/neko"
 )
 
 // Hibernation: once nobody has been in a room for Hub.HibernateAfter, the
@@ -143,7 +145,7 @@ func (r *Room) desktopPrograms(ctx context.Context, action string) error {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+r.playToken)
-	res, err := (&http.Client{Transport: r.neko.Transport()}).Do(req)
+	res, err := neko.HTTPClient(0, r.neko.Transport()).Do(req)
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,15 +35,43 @@ func nekoRequestAllowed(method, p string) bool {
 	return false
 }
 
+// What a file transfer passes on in each direction. The room is not trusted:
+// the person holding the remote can put a program of their own in neko's
+// place. It must not learn the visitor's login cookie, nor set cookies or
+// anything else for this site.
+var (
+	toRoomHeaders   = []string{"Accept", "Accept-Encoding", "Content-Type", "If-Range", "Range"}
+	fromRoomHeaders = []string{"Accept-Ranges", "Content-Encoding", "Content-Length", "Content-Range", "Content-Type", "Last-Modified"}
+)
+
+func onlyHeaders(h http.Header, names []string) {
+	for name := range h {
+		if !slices.Contains(names, name) {
+			delete(h, name)
+		}
+	}
+}
+
+// fromRoom makes an answer of the room safe to pass on: it arrives from this
+// site's address, so shown as a page it must not run scripts.
+func fromRoom(res *http.Response) error {
+	onlyHeaders(res.Header, fromRoomHeaders)
+	res.Trailer = nil
+	res.Header.Set("X-Content-Type-Options", "nosniff")
+	res.Header.Set("Content-Security-Policy", "sandbox")
+	res.Header.Set("Cache-Control", "private, no-store")
+	return nil
+}
+
 // asDownload makes the browser save a file from the room's desktop, never
 // show it. The file arrives from this site's address: an HTML or SVG file
 // displayed as a page would run its scripts with the visitor's login.
 func asDownload(name string) func(*http.Response) error {
 	return func(res *http.Response) error {
+		if err := fromRoom(res); err != nil {
+			return err
+		}
 		h := res.Header
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Content-Security-Policy", "sandbox")
-		h.Set("Cache-Control", "private, no-store")
 		if res.StatusCode == http.StatusOK || res.StatusCode == http.StatusPartialContent {
 			disposition := mime.FormatMediaType("attachment", map[string]string{"filename": name})
 			if disposition == "" {
@@ -95,12 +124,13 @@ func (s *Server) nekoProxy(w http.ResponseWriter, r *http.Request) {
 			pr.SetURL(target)
 			pr.Out.URL.Path = strings.TrimSuffix(target.Path, "/") + "/" + path
 			pr.Out.URL.RawPath = ""
-			// neko would reject the browser's Origin (it does not know our
-			// domain). Dropping it is safe: neko authenticates with the
-			// per-member token in the URL, not a cookie, so a cross-site page
-			// cannot ride on someone else's session.
-			pr.Out.Header.Del("Origin")
+			// This also drops the browser's Origin, which neko would reject
+			// (it does not know our domain). That is safe: neko authenticates
+			// with the per-member token in the URL, not a cookie, so a
+			// cross-site page cannot ride on someone else's session.
+			onlyHeaders(pr.Out.Header, toRoomHeaders)
 		},
+		ModifyResponse: fromRoom,
 	}
 	if download {
 		// neko serves the file of this name in the Downloads folder itself.

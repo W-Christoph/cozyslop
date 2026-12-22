@@ -92,14 +92,28 @@ func NewClient(baseURL, apiToken string, dial DialFunc) (*Client, error) {
 	return &Client{
 		base:      u,
 		token:     apiToken,
-		http:      &http.Client{Timeout: 10 * time.Second, Transport: transport},
+		http:      HTTPClient(10*time.Second, transport),
 		transport: transport,
 		own:       own,
-		stream:    &http.Client{Transport: transport},
+		stream:    HTTPClient(0, transport),
 		reconnect: make(chan struct{}, 1),
 		gen:       gen,
 		cancelGen: cancelGen,
 	}, nil
+}
+
+// HTTPClient is for requests to a room: neko or a helper next to it. The
+// person holding the remote can put a program of their own in the place of
+// either, so redirects are not followed: they would send the server's
+// requests to any address it can reach. A redirect is the answer itself.
+func HTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 // BaseURL is the neko server address, used by the reverse proxy.

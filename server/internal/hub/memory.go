@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"cozycast/internal/diag"
+	"cozycast/internal/neko"
 )
 
 // Room memory: the desktop's helper (worker/window-title.py, GET /memory)
@@ -121,7 +122,7 @@ func fetchMemory(ctx context.Context, transport http.RoundTripper, url string) (
 		return m, false
 	}
 	// The helper sits next to neko, reached the same way.
-	res, err := (&http.Client{Timeout: 5 * time.Second, Transport: transport}).Do(req)
+	res, err := neko.HTTPClient(5*time.Second, transport).Do(req)
 	if err != nil {
 		return m, false
 	}
@@ -214,7 +215,7 @@ func fetchMemoryDetail(ctx context.Context, transport http.RoundTripper, url str
 	if err != nil {
 		return nil, err.Error()
 	}
-	res, err := (&http.Client{Timeout: 5 * time.Second, Transport: transport}).Do(req)
+	res, err := neko.HTTPClient(5*time.Second, transport).Do(req)
 	if err != nil {
 		return nil, "no answer: " + diag.Scrub(err.Error())
 	}

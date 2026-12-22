@@ -59,6 +59,9 @@ type Server struct {
 	// OnMessage, if set before members connect, sees every message from a
 	// member's socket and may answer on it (a test playing neko's WebRTC).
 	OnMessage func(ctx context.Context, id string, msg []byte, reply func([]byte) error)
+	// OnTransfer, if set before members connect, answers uploads and
+	// downloads (a test playing a program in neko's place).
+	OnTransfer http.HandlerFunc
 }
 
 func New(t testing.TB, apiToken string) *Server {
@@ -272,6 +275,10 @@ func decode(w http.ResponseWriter, r *http.Request, value any) bool {
 	return true
 }
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/filetransfer" && r.Method != http.MethodDelete && s.OnTransfer != nil {
+		s.OnTransfer(w, r)
+		return
+	}
 	if r.URL.Path == "/api/ws" && r.Method == http.MethodGet {
 		s.serveWS(w, r)
 		return

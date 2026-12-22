@@ -97,6 +97,45 @@ test('chat retains the latest profile picture through updates, leaving and recon
   assert.equal(store.chat.value[0].avatarUrl, '/media/avatars/latest.png')
 })
 
+test('a refused chat message comes back into the box, before what was written since', (t) => {
+  const { store, room, welcome } = fixture(t)
+  welcome(false)
+  const refs = ['one', 'two', 'three'].map((body) => { store.sendChat(body); return room.sent.at(-1).ref })
+  assert.equal(new Set(refs).size, 3)
+  room.message({ type: 'chat_sent', ref: refs[0] })
+  assert.equal(store.chatDraft.value, '')
+  store.chatDraft.value = 'four'
+  room.message({ type: 'error', message: 'Too fast.', ref: refs[1] })
+  assert.equal(store.chatDraft.value, 'two\nfour')
+  room.message({ type: 'error', message: 'Too fast.', ref: refs[2] })
+  assert.equal(store.chatDraft.value, 'two\nthree\nfour')
+  assert.equal(store.error.value, 'Too fast.')
+  // Answered ones, and errors of other messages, leave the box alone.
+  room.message({ type: 'error', message: 'Late.', ref: refs[2] })
+  room.message({ type: 'error', message: 'Not allowed.' })
+  assert.equal(store.chatDraft.value, 'two\nthree\nfour')
+})
+
+test('after a lost connection only chat messages missing from the history come back', (t) => {
+  const { store, room, tick, sockets } = fixture(t)
+  const text = (id, body, author = 'u:1') => ({ id, author, body, type: 'text', avatarUrl: '' })
+  const welcome = (socket, history) => socket.message({ type: 'welcome', restart: false, self: { key: 'u:1' }, rights: {}, settings: {}, users: [], history, remote: null })
+  const old = text(1, 'lost')
+  welcome(room, [old])
+  for (const body of ['arrived', 'arrived', 'lost']) store.sendChat(body)
+  room.readyState = 3
+  room.onclose({ code: 1006 })
+  tick()
+  const next = sockets.at(-1)
+  assert.notEqual(next, room)
+  next.onopen()
+  assert.equal(store.chatDraft.value, '', 'not before the history is known')
+  welcome(next, [old, text(2, 'arrived'), text(3, 'lost', 'u:2')])
+  assert.equal(store.chatDraft.value, 'arrived\nlost')
+  welcome(next, [old])
+  assert.equal(store.chatDraft.value, 'arrived\nlost', 'only once')
+})
+
 test('availability comes from welcome; restart sends the action and clears old errors', (t) => {
   const { store, room, welcome } = fixture(t)
   assert.equal(store.restartAvailable.value, false)

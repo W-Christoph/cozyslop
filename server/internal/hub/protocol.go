@@ -176,6 +176,12 @@ type chatMsg struct {
 	Message ChatMessage `json:"message"`
 }
 
+// chatSentMsg tells the tab that its chat_send with that ref is in the chat.
+type chatSentMsg struct {
+	Type string `json:"type"` // "chat_sent"
+	Ref  int64  `json:"ref"`
+}
+
 type chatEditedMsg struct {
 	Type string `json:"type"` // "chat_edited"
 	ID   int64  `json:"id"`
@@ -232,6 +238,7 @@ type kickedMsg struct {
 type errorMsg struct {
 	Type    string `json:"type"` // "error"
 	Message string `json:"message"`
+	Ref     int64  `json:"ref,omitempty"` // of the chat_send that failed
 }
 
 // ---- browser -> server ----------------------------------------------------
@@ -241,6 +248,7 @@ type errorMsg struct {
 type ClientMsg struct {
 	Type      string `json:"type"`
 	Body      string `json:"body"`      // chat_send, chat_edit, whisper
+	Ref       int64  `json:"ref"`       // chat_send: the tab's own number for it, named in the answer; 0 = none wanted
 	ID        int64  `json:"id"`        // chat_edit, chat_delete, watch_*: the suggestion
 	Typing    bool   `json:"typing"`    // typing
 	Active    bool   `json:"active"`    // activity

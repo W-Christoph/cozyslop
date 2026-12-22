@@ -304,6 +304,10 @@ schema applies to proxied requests or responses.
 The room WebSocket carries presence, chat, typing, activity, mute and pause
 status, rights, room settings, remote ownership, moderation and per-tab neko
 tokens.
+A tab sends a chat message as `{"type":"chat_send","body":"…","ref":7}`;
+`ref` is its own number for it (optional). Once the message is in the chat
+the tab gets `{"type":"chat_sent","ref":7}`; if it was refused, an `error`
+message with that `ref`.
 A tab sends `{"type":"muted","muted":…,"paused":…,"listening":…}`:
 `paused` (only with `muted`) means the stream is paused, `listening` (only
 without `muted`) that the sound plays without the picture. A user is muted

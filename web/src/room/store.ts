@@ -55,8 +55,8 @@ export class RoomStore {
   readonly users = signal<ReadonlyMap<string, User>>(new Map())
   readonly chat = signal<readonly ChatMessage[]>([])
   readonly typing = signal<ReadonlySet<string>>(new Set()) // identity keys
-  // What is written in the chat box and not sent yet; the box is remounted
-  // when the chat moves into the chat view and back.
+  // What is written in the chat box and not sent yet, or sent and refused;
+  // the box is remounted when the chat moves into the chat view and back.
   readonly chatDraft = signal('')
   // Where this visit started in the chat: after the last message that was
   // there at the first welcome (after: null if there was none). The room's
@@ -108,6 +108,11 @@ export class RoomStore {
   private uploadController?: AbortController
   // Deletions and plays the server has not answered yet, oldest first.
   private fileActions: { action: 'delete' | 'play'; name: string; done: (error: string) => void }[] = []
+  // Chat messages the server has not answered yet, by ref. after is the
+  // newest message there was: the message itself is newer.
+  private sending = new Map<number, { body: string; after: number }>()
+  private lastRef = 0
+  private returned = '' // what the draft starts with that was refused
   private nekoRetryMs = NEKO_RETRY_MS
   private nekoFailures = 0
   private nekoUnavailable = '' // the server's last "desktop not reachable" text
@@ -172,7 +177,35 @@ export class RoomStore {
   // ---- actions -------------------------------------------------------------
 
   sendChat(body: string) {
-    this.socket.send({ type: 'chat_send', body })
+    const ref = ++this.lastRef
+    this.sending.set(ref, { body, after: Math.max(0, ...this.chat.value.map((m) => m.id)) })
+    this.socket.send({ type: 'chat_send', body, ref })
+  }
+
+  // Puts a message that did not get into the chat back in the box: after
+  // others that came back, before what was written since.
+  private returnChat(ref: number) {
+    const message = this.sending.get(ref)
+    if (!message) return
+    this.sending.delete(ref)
+    const draft = this.chatDraft.value
+    const before = this.returned && draft.startsWith(this.returned) ? this.returned : ''
+    const since = draft.slice(before.length).replace(/^\n/, '')
+    this.returned = before ? `${before}\n${message.body}` : message.body
+    this.chatDraft.value = since ? `${this.returned}\n${since}` : this.returned
+  }
+
+  // After a lost connection: what is in the history arrived, the rest did not.
+  private settleSending(history: readonly ChatMessage[]) {
+    const mine = history.filter((m) => m.author === this.selfKey.value && m.type === 'text')
+    for (const [ref, { body, after }] of [...this.sending]) {
+      const at = mine.findIndex((m) => m.id > after && m.body === body)
+      if (at < 0) this.returnChat(ref)
+      else {
+        mine.splice(at, 1)
+        this.sending.delete(ref)
+      }
+    }
   }
 
   editChat(id: number, body: string) {
@@ -460,6 +493,7 @@ export class RoomStore {
           this.settings.value = msg.settings
           this.users.value = new Map(msg.users.map((u) => [u.key, u]))
           this.chat.value = msg.history
+          this.settleSending(msg.history)
           if (!this.welcomed) {
             this.welcomed = true
             const last = msg.history.at(-1)
@@ -528,6 +562,9 @@ export class RoomStore {
       case 'chat':
         this.chat.value = [...this.chat.value, msg.message]
         this.setUserTyping(msg.message.author, false)
+        break
+      case 'chat_sent':
+        this.sending.delete(msg.ref)
         break
       case 'chat_edited':
         this.chat.value = this.chat.value.map((m) => (m.id === msg.id ? { ...m, body: msg.body, edited: true } : m))
@@ -600,6 +637,7 @@ export class RoomStore {
         break
       case 'error':
         this.error.value = msg.message
+        if (msg.ref) this.returnChat(msg.ref)
         break
     }
   }

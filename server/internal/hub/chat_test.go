@@ -500,3 +500,20 @@ func TestAnonymousChatLimitPerIP(t *testing.T) {
 	account.IP = "192.0.2.7"
 	say(account).wait(t, "chat")
 }
+
+// A tab that numbers a message hears whether that one got into the chat.
+func TestChatSendAnswered(t *testing.T) {
+	f := newFixture(t, store.RoomSettings{})
+	c, rec := f.join(f.user("alice"))
+	f.r.Handle(f.ctx, c, ClientMsg{Type: "chat_send", Body: "hello", Ref: 7})
+	requireEqual(t, rec.wait(t, "chat_sent").(chatSentMsg).Ref, 7)
+	f.r.Handle(f.ctx, c, ClientMsg{Type: "chat_send", Body: strings.Repeat("x", maxChatRunes+1), Ref: 8})
+	requireEqual(t, rec.wait(t, "error").(errorMsg), errorMsg{Type: "error", Message: "Message is too long.", Ref: 8})
+	f.r.chatUser = ratelimit.New(0, time.Hour)
+	f.r.Handle(f.ctx, c, ClientMsg{Type: "chat_send", Body: "fast", Ref: 9})
+	requireEqual(t, rec.wait(t, "error").(errorMsg).Ref, 9)
+	f.r.inbound = ratelimit.New(0, time.Hour)
+	f.r.Handle(f.ctx, c, ClientMsg{Type: "chat_send", Body: "faster", Ref: 10})
+	requireEqual(t, rec.wait(t, "error").(errorMsg).Ref, 10)
+	requireEqual(t, rec.count("chat_sent"), 1)
+}

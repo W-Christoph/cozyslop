@@ -76,10 +76,9 @@ Moderation and rights
       every viewer is pinned to the room's stream (`docs/ideas.md`).
 
 Frontend
-- [ ] The chat draft is cleared before the server accepts the message.
 - [ ] Phones: the chat input is said to scroll (reported by one person, not
-      reproduced). Perhaps iOS Safari zooming in on a field whose text is
-      under 16px (it is 15px).
+      reproduced). Perhaps it was iOS Safari zooming in on a field whose text
+      is under 16px: it is 16px on touch screens since 2026-12-22. Ask them.
 
 UI: left over after the redesign follow-up of 2026-10-05
 - [ ] The type scale in `tokens.css` names the sizes in use (13 steps,
@@ -105,6 +104,8 @@ Housekeeping
       changes to one room are read and applied one at a time, and also when
       the admin's request was cut off (`Room.accessGen`, `refreshMu`).
 - [x] A join that fails gives the invite's use back.
+- [x] A chat message the server refuses, or that a lost connection swallowed,
+      comes back into the chat box (`chat_sent`, `ref` in `docs/api.md`).
 
 ## 4. Done on 2026-10-19
 

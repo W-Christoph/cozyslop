@@ -128,6 +128,7 @@ export type ServerMessage =
   | { type: 'user_joined' | 'user_updated'; user: User }
   | { type: 'user_left'; key: string }
   | { type: 'chat'; message: ChatMessage }
+  | { type: 'chat_sent'; ref: number } // that chat_send is in the chat
   | { type: 'chat_edited'; id: number; body: string }
   | { type: 'chat_deleted'; id: number }
   | { type: 'typing'; key: string; typing: boolean }
@@ -143,10 +144,10 @@ export type ServerMessage =
   | { type: 'restarting'; by: string }
   | { type: 'file_result'; action: 'delete' | 'play'; name: string; error: string } // error "" if it worked
   | { type: 'kicked'; reason: KickReason; bannedUntil?: number | null }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; ref?: number } // ref: of the chat_send that failed
 
 export type ClientMessage =
-  | { type: 'chat_send'; body: string }
+  | { type: 'chat_send'; body: string; ref: number }
   | { type: 'chat_edit'; id: number; body: string }
   | { type: 'chat_delete'; id: number }
   | { type: 'typing'; typing: boolean }

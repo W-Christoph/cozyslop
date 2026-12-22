@@ -29,7 +29,7 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 	// Typing, presence and edits reach the whole room too, so everything a
 	// person sends counts here; new chat messages have a tighter limit.
 	if !r.inbound.Allow(key) || (anonymous && (!r.inboundIP.Allow(c.ip) || (msg.Type == "chat_send" && !r.chatIP.Allow(c.ip)))) {
-		c.send(errorMsg{Type: "error", Message: "You are sending messages too fast."})
+		c.send(errorMsg{Type: "error", Message: "You are sending messages too fast.", Ref: msg.Ref})
 		return
 	}
 
@@ -37,6 +37,9 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 	switch msg.Type {
 	case "chat_send":
 		err = r.sendChat(ctx, c, msg.Body)
+		if err == nil && msg.Ref != 0 {
+			c.send(chatSentMsg{Type: "chat_sent", Ref: msg.Ref})
+		}
 	case "chat_edit":
 		err = r.editChat(ctx, c, msg.ID, msg.Body)
 	case "chat_delete":
@@ -63,7 +66,7 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 			err = ErrNotAllowed
 			break
 		}
-		go func() { r.report(c, msg.Type, r.ResetRemote(ctx)) }()
+		go func() { r.report(c, msg, r.ResetRemote(ctx)) }()
 		return
 	case "neko_token":
 		go r.sendNekoToken(ctx, c)
@@ -81,38 +84,39 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 	case "watch_mark":
 		err = r.markPlaying(c, msg.Mark)
 	case "watch_anime":
-		go func() { r.report(c, msg.Type, r.changeProposalShow(ctx, c, msg.ID, msg.AnimeID)) }()
+		go func() { r.report(c, msg, r.changeProposalShow(ctx, c, msg.ID, msg.AnimeID)) }()
 		return
 	case "watch_link":
-		go func() { r.report(c, msg.Type, r.linkPlaying(ctx, c, msg.AnimeID)) }()
+		go func() { r.report(c, msg, r.linkPlaying(ctx, c, msg.AnimeID)) }()
 		return
 	case "watch_site":
-		go func() { r.report(c, msg.Type, r.answerPlayingSite(ctx, c, msg.Checked)) }()
+		go func() { r.report(c, msg, r.answerPlayingSite(ctx, c, msg.Checked)) }()
 		return
 	case "watch_open":
-		go func() { r.report(c, msg.Type, r.openEpisode(ctx, c, msg.AnimeID, msg.Episode)) }()
+		go func() { r.report(c, msg, r.openEpisode(ctx, c, msg.AnimeID, msg.Episode)) }()
 		return
 	default:
 		c.send(errorMsg{Type: "error", Message: "Unknown message type."})
 		return
 	}
-	r.report(c, msg.Type, err)
+	r.report(c, msg, err)
 }
 
-// report tells the tab why its message of type typ failed, if it did.
-func (r *Room) report(c *Client, typ string, err error) {
+// report tells the tab why its message msg failed, if it did.
+func (r *Room) report(c *Client, msg ClientMsg, err error) {
+	fail := func(text string) { c.send(errorMsg{Type: "error", Message: text, Ref: msg.Ref}) }
 	var userErr *userError
 	switch {
 	case err == nil:
 	case errors.As(err, &userErr):
-		c.send(errorMsg{Type: "error", Message: userErr.msg})
+		fail(userErr.msg)
 	case errors.Is(err, ErrRateLimited):
-		c.send(errorMsg{Type: "error", Message: "You are sending messages too fast."})
+		fail("You are sending messages too fast.")
 	case errors.Is(err, ErrNotAllowed):
-		c.send(errorMsg{Type: "error", Message: "You are not allowed to do that."})
+		fail("You are not allowed to do that.")
 	default:
-		r.log.Error("handle message", "type", typ, "err", err)
-		c.send(errorMsg{Type: "error", Message: "Something went wrong."})
+		r.log.Error("handle message", "type", msg.Type, "err", err)
+		fail("Something went wrong.")
 	}
 }
 

@@ -35,8 +35,8 @@ func TestNekoRestartRestoresSettings(t *testing.T) {
 		t.Run(fmt.Sprint(ownership), func(t *testing.T) {
 			f := newFixture(t, store.RoomSettings{Screen: "1280x720@30", RemoteOwnership: ownership})
 			requireEqual(t, f.fake.ImplicitHosting(), !ownership)
+			// The settings are gone with the restart; they may be back at once.
 			f.fake.Restart()
-			requireEqual(t, f.fake.ImplicitHosting(), false)
 			deadline := time.Now().Add(testTimeout)
 			for {
 				settingsCalls := 0

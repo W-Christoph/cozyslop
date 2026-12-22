@@ -20,16 +20,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Actions are pinned to a commit: a tag can be moved to other code, which
+  # would run with the right to publish the images.
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
@@ -63,15 +67,15 @@ jobs:
             file: worker/Dockerfile
             sources: worker
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The whole history, for the last commit that changed the sources.
           fetch-depth: 0
       # Server and agent cross-compile; the room image's apt-get runs under
       # emulation for arm64 (slow the first time, then from the cache).
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -84,7 +88,7 @@ jobs:
       - run: |
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cozycast-${{ matrix.name }}" >> "$GITHUB_ENV"
           echo "EPOCH=$(git log -1 --format=%ct -- ${{ matrix.sources }})" >> "$GITHUB_ENV"
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}

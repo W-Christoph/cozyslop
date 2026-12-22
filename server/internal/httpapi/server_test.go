@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func TestReadJSONRequiresEndOfBody(t *testing.T) {
@@ -38,5 +39,17 @@ func TestReadJSONRequiresEndOfBody(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPageHeaders(t *testing.T) {
+	handler := New(Deps{Web: fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html></html>")}}}).Handler()
+	for _, path := range []string{"/", "/room/default", "/login"} {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest("GET", path, nil))
+		policy := res.Header().Get("Content-Security-Policy")
+		if res.Code != 200 || res.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(policy, "default-src 'self'") || !strings.Contains(policy, "frame-ancestors 'none'") {
+			t.Errorf("%s: %d %v", path, res.Code, res.Header())
+		}
 	}
 }

@@ -201,14 +201,16 @@ func (a *Service) LogoutOthers(ctx context.Context, r *http.Request, u *store.Us
 	return keep, a.store.DeleteUserSessions(ctx, u.ID, keep)
 }
 
-// ClientIP is the address rate limits and anonymous bans apply to.
+// ClientIP is the address rate limits and anonymous bans apply to. For IPv6
+// that is the /64 network, like 2001:db8:0:1::/64: every connection has at
+// least one, with more addresses to change between than can be banned.
 func (a *Service) ClientIP(r *http.Request) string {
 	if a.trustProxy {
 		if values := r.Header.Values("X-Forwarded-For"); len(values) > 0 {
 			fwd := values[len(values)-1]
 			last := fwd[strings.LastIndex(fwd, ",")+1:]
 			if ip, err := netip.ParseAddr(strings.TrimSpace(last)); err == nil {
-				return ip.Unmap().String()
+				return clientNet(ip)
 			}
 		}
 	}
@@ -216,7 +218,17 @@ func (a *Service) ClientIP(r *http.Request) string {
 	if err != nil {
 		return r.RemoteAddr
 	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return clientNet(ip)
+	}
 	return host
+}
+
+func clientNet(ip netip.Addr) string {
+	if ip = ip.Unmap(); ip.Is4() {
+		return ip.String()
+	}
+	return netip.PrefixFrom(ip.WithZone(""), 64).Masked().String()
 }
 
 func (a *Service) secure(r *http.Request) bool {

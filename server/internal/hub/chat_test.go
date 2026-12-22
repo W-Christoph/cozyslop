@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"cozycast/internal/auth"
 	"cozycast/internal/ratelimit"
 	"cozycast/internal/rights"
 	"cozycast/internal/store"
@@ -473,4 +474,29 @@ func TestPostChecksMediaRights(t *testing.T) {
 	requireOK(t, err)
 	requireEqual(t, len(history), 0)
 	requireOK(t, f.r.post(f.ctx, id.Key(), "text", "still allowed", ""))
+}
+
+// A new cookie makes an anonymous person someone new: those behind one
+// address share a limit as well. Accounts there do not count.
+func TestAnonymousChatLimitPerIP(t *testing.T) {
+	f := newFixture(t, store.RoomSettings{})
+	f.r.chatIP = ratelimit.New(3, time.Hour)
+	from := func(name, ip string) auth.Identity {
+		id := anon(name)
+		id.IP = ip
+		return id
+	}
+	say := func(id auth.Identity) *recording {
+		c, rec := f.join(id)
+		f.r.Handle(f.ctx, c, ClientMsg{Type: "chat_send", Body: "hello"})
+		return rec
+	}
+	for i := range 3 {
+		say(from(fmt.Sprint("cookie", i), "192.0.2.7")).wait(t, "chat")
+	}
+	expectError(t, say(from("cookie3", "192.0.2.7")), "You are sending messages too fast.")
+	say(from("elsewhere", "192.0.2.8")).wait(t, "chat")
+	account := f.user("alice")
+	account.IP = "192.0.2.7"
+	say(account).wait(t, "chat")
 }

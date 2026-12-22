@@ -94,7 +94,8 @@ What ends that is taking away their remote right and restarting the room.
   kick reason `session` and close code 4000, using the ordinary kick cleanup
   for neko members and proxy connections. Authentication just before a
   revocation followed by a join just after it can still admit a tab.
-- Login and registration are rate limited per IP. With
+- Login and registration are rate limited per IP (for IPv6, here and for
+  bans, per /64 network: a home or phone has a whole one). With
   `COZYCAST_TRUST_PROXY=true`, the client IP is the last entry of the last
   `X-Forwarded-For` header, validated as an IP (IPv4-mapped addresses are
   unmapped); an invalid entry falls back to the peer address. Use exactly

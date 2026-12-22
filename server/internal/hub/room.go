@@ -56,9 +56,13 @@ type Room struct {
 	ready         chan struct{} // closed once neko is up and cleaned
 	defaultScreen string
 
-	inbound     *ratelimit.Limiter // per person: every message type
-	chatUser    *ratelimit.Limiter // per person: new chat messages
-	chatAnon    *ratelimit.Limiter
+	inbound  *ratelimit.Limiter // per person: every message type
+	chatUser *ratelimit.Limiter // per person: new chat messages
+	chatAnon *ratelimit.Limiter
+	// Anonymous people together, per IP: a new cookie makes someone a new
+	// person. Wide enough for a few behind one address.
+	inboundIP   *ratelimit.Limiter
+	chatIP      *ratelimit.Limiter
 	whisperID   atomic.Int64
 	restart     func(ctx context.Context) error // nil = container control disabled
 	start, stop func(ctx context.Context) error
@@ -186,6 +190,8 @@ func newRoom(h *Hub, name string, nc *neko.Client) *Room {
 		inbound:      ratelimit.New(40, 200*time.Millisecond),
 		chatUser:     ratelimit.New(10, 500*time.Millisecond),
 		chatAnon:     ratelimit.New(5, time.Second),
+		inboundIP:    ratelimit.New(160, 50*time.Millisecond),
+		chatIP:       ratelimit.New(20, 250*time.Millisecond),
 		showLimit:    ratelimit.New(5, 3*time.Second),
 		settings:     store.RoomSettings{Name: name, Access: "public"},
 		members:      make(map[string]*member),

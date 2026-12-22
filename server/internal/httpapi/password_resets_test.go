@@ -124,7 +124,7 @@ func TestResetPageTokenPrivacy(t *testing.T) {
 	for _, method := range []string{"GET", "HEAD"} {
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, httptest.NewRequest(method, "/reset/private-token", nil))
-		if res.Code != 200 || res.Header().Get("Referrer-Policy") != "no-referrer" || res.Header().Get("Cache-Control") != "no-store" || !strings.Contains(res.Header().Get("Content-Security-Policy"), "connect-src 'self'") {
+		if res.Code != 200 || res.Header().Get("Referrer-Policy") != "no-referrer" || res.Header().Get("Cache-Control") != "no-store" || !strings.Contains(res.Header().Get("Content-Security-Policy"), "default-src 'self'") {
 			t.Fatalf("page privacy: %d %v", res.Code, res.Header())
 		}
 	}

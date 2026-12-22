@@ -21,14 +21,14 @@ const (
 func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 	r.mu.Lock()
 	_, present := r.clients[c.ID]
-	key := c.m.key
+	key, anonymous := c.m.key, c.m.user == nil
 	r.mu.Unlock()
 	if !present {
 		return // kicked; its socket is closing
 	}
 	// Typing, presence and edits reach the whole room too, so everything a
 	// person sends counts here; new chat messages have a tighter limit.
-	if !r.inbound.Allow(key) {
+	if !r.inbound.Allow(key) || (anonymous && (!r.inboundIP.Allow(c.ip) || (msg.Type == "chat_send" && !r.chatIP.Allow(c.ip)))) {
 		c.send(errorMsg{Type: "error", Message: "You are sending messages too fast."})
 		return
 	}

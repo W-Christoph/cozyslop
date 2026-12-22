@@ -363,15 +363,23 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// pagePolicy lets the pages run and load what this server has and nothing
+// else, but for pictures: ones made in the page, and AniList's covers. No
+// other site may show the pages in a frame, where clicks could be stolen.
+const pagePolicy = "default-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob: https://*.anilist.co; media-src 'self' blob:; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 // spaHandler serves static files and falls back to index.html so client-side
 // routes like /room/default work on reload.
 func spaHandler(web fs.FS) http.Handler {
 	files := http.FileServerFS(web)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", pagePolicy)
 		if strings.HasPrefix(r.URL.Path, "/reset/") {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'self'")
 		}
 		name := r.URL.Path[1:]
 		if name == "" {

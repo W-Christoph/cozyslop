@@ -170,6 +170,24 @@ func TestMediaConfig(t *testing.T) {
 	}
 }
 
+func TestRoomNetworkConfig(t *testing.T) {
+	t.Setenv("COZYCAST_NEKO_SECRET", "secret")
+	c, err := FromEnv()
+	if err != nil || c.RoomProxy != "" || len(c.RoomMedia) != 0 {
+		t.Fatalf("defaults: %q %q %v", c.RoomProxy, c.RoomMedia, err)
+	}
+	t.Setenv("COZYCAST_ROOM_MEDIA", "room-default:52000, room-second:52001")
+	if c, err = FromEnv(); err != nil || len(c.RoomMedia) != 2 || c.RoomMedia[1] != "room-second:52001" {
+		t.Fatalf("%q %v", c.RoomMedia, err)
+	}
+	for _, bad := range []string{"room-default", "room-default:", ":52000", "room-default:0", "room-default:70000", "a:1:2"} {
+		t.Setenv("COZYCAST_ROOM_MEDIA", bad)
+		if _, err := FromEnv(); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
 func TestHibernateAfterConfig(t *testing.T) {
 	t.Setenv("COZYCAST_NEKO_API_TOKEN", "test-secret")
 	for value, want := range map[string]time.Duration{"": time.Minute, "0": 0, "300": 5 * time.Minute, "-1": -1, "soon": -1} {

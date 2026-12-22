@@ -204,6 +204,29 @@ room_swap() {
   fi
 }
 
+# The rooms' networks are closed to this machine too (compose.yaml), which
+# Docker can do since version 28. With an older one a room still reaches
+# what listens on this machine, though nothing beyond it.
+room_gateway() {
+  local version
+  [ -z "${ROOM_GATEWAY:-}" ] || return 0
+  version=$(docker version --format '{{.Server.Version}}') || return 0
+  if [[ $version =~ ^([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -lt 28 ]; then
+    export ROOM_GATEWAY=nat
+    echo "Docker $version cannot close the rooms' network to this machine: update it to 28 or later."
+  fi
+}
+
+# Until December 2026 the room had its media port itself; now the server
+# does, and cannot start while a room from then holds it. Compose replaces
+# such a room, but not one that runs on demand. Its files are in a volume.
+drop_old_room() {
+  local id
+  for id in $(docker compose --profile room-default ps -aq room-default); do
+    [ "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$id")" = 0 ] || docker rm -f "$id" > /dev/null
+  done
+}
+
 ask() { # ask <question> <default>
   local answer
   read -r -p "$1 [$2]: " answer || true
@@ -317,6 +340,7 @@ setup() {
 
 start() {
   find_role
+  room_gateway
   if [ "$ROLE" = node ]; then
     get_images node
     node up -d
@@ -326,6 +350,7 @@ start() {
   room_memory
   room_swap
   if on_demand; then get_images docker compose --profile room-default; else get_images docker compose; fi
+  if on_demand; then drop_old_room; fi
   docker compose up -d
   if on_demand; then
     # Created, not started: that is the admin's button. A room that runs is
@@ -431,6 +456,7 @@ connect() {
     mv .env.node.new .env.node
   fi
   set_env .env.node COZYCAST_HUB "$1"
+  room_gateway
   get_images node
   node up -d
   prune_images

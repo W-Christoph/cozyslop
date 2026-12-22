@@ -53,7 +53,10 @@ that is kept from reaching further:
   Their worker receives `COZYCAST_NEKO_TOKEN`, which takes precedence over
   derivation. Neither that variable nor `COZYCAST_NEKO_SECRET` reaches the
   desktop's processes; only the resulting `NEKO_SESSION_API_TOKEN` does.
-- Every room is on its own Docker network, shared with the server only.
+- Every room is on its own Docker network, shared with the server only and
+  with no route out. The server forwards the room's media port and is its
+  proxy to public internet addresses
+  ([what a room can reach](guide.md#what-a-room-can-reach)).
 - The proxy only lets through neko tokens the server issued to a tab still
   in the room, so a member created with the admin token is no use from
   outside.

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -58,6 +59,9 @@ type Config struct {
 	// all paired rooms; the media ports are then only used on this machine.
 	// 0 turns the relay off: viewers connect to the rooms' media ports.
 	RelayPort int
+	// Rooms on a network of the server's with no way out (compose.yaml).
+	RoomProxy string   // listen address of their proxy to the internet; none if empty
+	RoomMedia []string // host:port each: the server forwards this port of its own there
 }
 
 func FromEnv() (Config, error) {
@@ -129,6 +133,15 @@ func FromEnv() (Config, error) {
 	c.RelayPort, err = strconv.Atoi(env("COZYCAST_RELAY_PORT", "52099"))
 	if err != nil || c.RelayPort < 0 || c.RelayPort > 65535 || (c.RelayPort >= c.MediaPorts[0] && c.RelayPort <= c.MediaPorts[1]) {
 		return c, errors.New("COZYCAST_RELAY_PORT must be a port number outside COZYCAST_MEDIA_PORTS, or 0 for no relay")
+	}
+
+	c.RoomProxy = os.Getenv("COZYCAST_ROOM_PROXY")
+	c.RoomMedia = splitList(os.Getenv("COZYCAST_ROOM_MEDIA"))
+	for _, target := range c.RoomMedia {
+		host, port, err := net.SplitHostPort(target)
+		if n, perr := strconv.ParseUint(port, 10, 16); err != nil || perr != nil || host == "" || n == 0 {
+			return c, errors.New("COZYCAST_ROOM_MEDIA must look like room-default:52000, comma separated")
+		}
 	}
 
 	rooms, err := parseRooms(env("COZYCAST_ROOMS", "default=http://room-default:8080"))

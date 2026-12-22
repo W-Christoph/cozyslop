@@ -106,6 +106,10 @@ networks:
   # No route out (internal): the room reaches the agent and nothing else.
   room:
     internal: true
+    driver_opts:
+      # Not even this machine, at the network's own address. Docker before 28
+      # does not know "isolated": ./cozycast.sh sets ROOM_GATEWAY=nat there.
+      com.docker.network.bridge.gateway_mode_ipv4: ${ROOM_GATEWAY:-isolated}
 
 volumes:
   state:

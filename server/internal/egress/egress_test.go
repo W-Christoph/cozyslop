@@ -122,3 +122,28 @@ func TestNamesAreCheckedByAddress(t *testing.T) {
 		t.Fatal("dialed a name that resolves to loopback")
 	}
 }
+
+// The server's own address leads past the firewall in front of it: only its
+// website is reachable there.
+func TestOwnAddress(t *testing.T) {
+	p := egress.New()
+	p.Own = netip.MustParseAddr("127.0.0.1")
+	p.Allow = func(netip.Addr) bool { return true }
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	for _, host := range []string{"127.0.0.1", "::ffff:127.0.0.1"} {
+		if c, err := p.Dial(context.Background(), "tcp", net.JoinHostPort(host, port)); err == nil || !strings.Contains(err.Error(), "not allowed") {
+			t.Errorf("%s: %v %v", host, c, err)
+		}
+	}
+	// The website's ports are tried: refused by nobody listening, if at all.
+	if c, err := p.Dial(context.Background(), "tcp", "127.0.0.1:443"); err == nil {
+		c.Close()
+	} else if strings.Contains(err.Error(), "not allowed") {
+		t.Error("the server's website is out of reach")
+	}
+}

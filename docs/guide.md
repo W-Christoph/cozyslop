@@ -165,6 +165,8 @@ See [.env.example](../.env.example) for the corresponding Docker Compose setting
 | `COZYCAST_DOCKER_PROJECT` | | compose project name, if it cannot be detected |
 | `COZYCAST_SOURCE_URL` | this repository | source code link shown to users (AGPL) |
 | `COZYCAST_WEB_DIR` | | serve the UI from this directory instead of the embedded build |
+| `COZYCAST_ROOM_PROXY` | | listen address of the proxy that is the way to the internet for the server's own rooms (Compose: `:3128`); off when empty. It asks for no password: never publish its port |
+| `COZYCAST_ROOM_MEDIA` | | media ports the server forwards to its own rooms, `room-default:52000,room-second:52001`; not for rooms that publish theirs |
 | `COZYCAST_TUNNEL_PORT` | | UDP port of the WireGuard tunnel to rooms on other computers ([home hosting](home-hosting.md)); off when empty |
 | `COZYCAST_TUNNEL_NET` | `10.77.0.0/24` | tunnel addresses; the server takes the first, each paired room gets one |
 | `COZYCAST_PUBLIC_IP` | | the server's address, announced to viewers of paired rooms; Compose sets it from `PUBLIC_IP` |
@@ -188,6 +190,10 @@ later: the server retries its connection.
 
 Start the room container yourself with `COZYCAST_ROOM=extra` and
 `COZYCAST_NEKO_TOKEN=<returned token>`, plus its usual neko/media configuration.
+Either it is set up like the rooms in `compose.yaml` (an internal network, its
+port in `COZYCAST_ROOM_MEDIA` and published by the server, the proxy
+variables), or it has a network of its own and publishes its port itself; then
+its desktop reaches whatever that network does.
 Do **not** give a registered room container `COZYCAST_NEKO_SECRET`.
 Registration does not create or manage containers. The admin API can change
 `nekoUrl`, rotate the token, or delete the registration (see [API](api.md)).
@@ -202,6 +208,24 @@ or changed through this API. If configuration later takes a registered name,
 it wins at startup with a warning; the registration stays in the database.
 The existing configured-room requirement remains: an empty environment value
 uses the default room, and a list containing no entries is rejected.
+
+## What a room can reach
+
+Whoever holds the remote has a browser and a terminal in the room. Its network
+leads to the server only, which passes on two things: viewers' video, and
+connections to public internet addresses. The machine itself, its private
+network, a cloud provider's metadata address and other rooms are out of reach.
+
+- Programs reach the internet through the server's proxy (the `http_proxy`
+  variables). Firefox and most others follow them; what ignores them, and
+  anything but TCP (calls in the room's browser), does not work.
+- While the server restarts, the room has no internet and viewers no picture.
+- Docker before version 28 cannot close the network to the machine itself:
+  `./cozycast.sh start` says so. With plain `docker compose`, set
+  `ROOM_GATEWAY=nat` in `.env` there, or the network is refused.
+- A room added in a `compose.override.yaml` before December 2026 keeps working
+  as it was, open to its network. The second room in `compose.yaml` shows what
+  to change.
 
 ## A room on someone else's computer
 
@@ -417,7 +441,7 @@ browser ──HTTP/WebSocket──▶ server (Go) ──REST API──▶ room-d
    │                          │  accounts, chat,          XFCE + Firefox + VLC,
    │                          │  permissions, UI          capture, H.264 encode
    │                          └─ proxies /neko/<room>/api/ws ──┘
-   └────────── WebRTC media (UDP/TCP 52000) ──────────────────┘
+   └── WebRTC media (UDP/TCP 52000), forwarded by the server ──┘
 ```
 
 - **worker/**: the room image. neko's XFCE image plus Firefox (uBlock Origin,
@@ -463,8 +487,6 @@ disk, or use `npm run dev` (Vite proxies `/api` and `/neko` to
 ## Ideas
 
 Unused neko features (per-viewer quality, RTMP broadcast, hardware
-encoding, ...) and deferred networking work (TURN relay, LAN isolation
-for rooms on the server itself) are collected in
-[ideas.md](ideas.md). How a room on a home computer behind the
+encoding, ...) are collected in [ideas.md](ideas.md). How a room on a home computer behind the
 server works, what it needs and what is still open is in
 [home-hosting.md](home-hosting.md).

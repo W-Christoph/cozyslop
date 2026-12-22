@@ -204,6 +204,12 @@ func run(args []string, out io.Writer) error {
 			return err
 		}
 	}
+	roomMedia := openRoomMedia("", cfg.RoomMedia)
+	defer func() {
+		for _, target := range cfg.RoomMedia {
+			roomMedia.Close(target)
+		}
+	}()
 	buildRoom := roomBuilder(cfg, tun)
 	rooms, err := loadRooms(ctx, db, cfg, buildRoom)
 	if err != nil {
@@ -301,7 +307,7 @@ func run(args []string, out io.Writer) error {
 	dumpOnSignal(ctx, watchdog)
 
 	var servers []*http.Server
-	errc := make(chan error, 4)
+	errc := make(chan error, 5)
 	serve := func(srv *http.Server, tls bool) {
 		servers = append(servers, srv)
 		go func() {
@@ -314,11 +320,15 @@ func run(args []string, out io.Writer) error {
 		}()
 	}
 
+	egressProxy := egress.New()
+	egressProxy.Log = slog.Default()
+	egressProxy.Own = cfg.PublicIP.Unmap()
+	if cfg.RoomProxy != "" {
+		serve(newServer(cfg.RoomProxy, egressProxy), false)
+	}
 	if tun != nil {
 		// Inside the tunnel only: paired computers fetch their room's
 		// settings, and their rooms reach the internet through the proxy.
-		egressProxy := egress.New()
-		egressProxy.Log = slog.Default()
 		for port, h := range map[int]http.Handler{80: api.NodeHandler(), egress.Port: egressProxy} {
 			l, err := tun.Listen(port)
 			if err != nil {
@@ -516,6 +526,21 @@ func openTunnel(ctx context.Context, db *store.Store, cfg config.Config) (*tunne
 	}
 	slog.Info("tunnel listening", "port", tun.Port(), "address", tun.Address(), "network", tun.Network())
 	return tun, nil
+}
+
+// openRoomMedia forwards the media ports of the server's own rooms, whose
+// network lets nothing in from outside, under their targets' names. A port
+// that cannot be opened costs that room its picture, not the server.
+func openRoomMedia(host string, targets []string) *fwd.Ports {
+	media := &fwd.Ports{Host: host, Dial: (&net.Dialer{}).DialContext}
+	for _, target := range targets {
+		_, port, _ := net.SplitHostPort(target) // checked by config
+		n, _ := strconv.Atoi(port)
+		if err := media.Open(target, n, target); err != nil {
+			slog.Error("forward media port", "target", target, "err", err)
+		}
+	}
+	return media
 }
 
 // openMedia forwards every paired room's media port into the tunnel,

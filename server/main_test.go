@@ -5,7 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -444,5 +446,22 @@ func TestExportImportCommands(t *testing.T) {
 	stdin = strings.NewReader("not an archive")
 	if err := run([]string{"import"}, &out); !errors.Is(err, transfer.ErrNotExport) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A room's media port is reached through the server, over UDP and TCP.
+func TestOpenRoomMedia(t *testing.T) {
+	port := freeMediaPort(t)
+	echoMedia(t, "127.0.0.2", port)
+	target := net.JoinHostPort("127.0.0.2", fmt.Sprint(port))
+	media := openRoomMedia("127.0.0.1", []string{target})
+	defer media.Close(target)
+	for _, network := range []string{"udp", "tcp"} {
+		c, err := net.Dial(network, net.JoinHostPort("127.0.0.1", fmt.Sprint(port)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		eventually(t, "media over "+network, func() bool { return exchange(c, network) == "echo:"+network })
 	}
 }

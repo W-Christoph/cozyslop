@@ -1,9 +1,10 @@
-// Package egress is the way out to the internet for rooms on other
-// computers (docs/home-hosting.md). Such a room has no network but the one
-// to its agent; its apps use an HTTP proxy there, which the agent carries
-// through the tunnel to this proxy on the server. Websites therefore see the
-// server's address, host names are looked up here, and nothing reaches
-// private networks: neither the home's nor the server's.
+// Package egress is the way out to the internet for the rooms. A room on the
+// server has no network but the one to the server, and its apps use this
+// proxy. A room on another computer (docs/home-hosting.md) has none but the
+// one to its agent, which carries a proxy there through the tunnel to this
+// one. Websites therefore see the server's address, host names are looked up
+// here, and nothing reaches private networks: neither the home's nor the
+// server's.
 package egress
 
 import (
@@ -64,8 +65,12 @@ type Proxy struct {
 	// BlockedPorts are never reached, e.g. 25: mail from a VPS invites
 	// abuse complaints.
 	BlockedPorts map[uint16]bool
-	Resolver     *net.Resolver
-	Log          *slog.Logger
+	// Own is the server's public address, if known. From here it leads to
+	// the machine itself, past a firewall in front of it: only its website
+	// may be reached.
+	Own      netip.Addr
+	Resolver *net.Resolver
+	Log      *slog.Logger
 
 	once      sync.Once
 	transport *http.Transport
@@ -110,7 +115,7 @@ func (p *Proxy) Dial(ctx context.Context, network, address string) (net.Conn, er
 	d := net.Dialer{Timeout: 10 * time.Second}
 	lastErr := errDenied
 	for _, ip := range ips {
-		if !p.allow(ip) {
+		if !p.allow(ip) || (ip.Unmap() == p.Own && port != 80 && port != 443) {
 			continue
 		}
 		c, err := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip.Unmap(), uint16(port)).String())

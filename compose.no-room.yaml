@@ -13,6 +13,7 @@ services:
   server:
     environment:
       COZYCAST_ROOMS: none
+      COZYCAST_ROOM_MEDIA: ""
     depends_on: !reset []
   # In a profile nobody turns on: not started, and its image is not built.
   room-default:

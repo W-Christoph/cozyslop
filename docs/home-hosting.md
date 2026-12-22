@@ -201,7 +201,10 @@ also on the computer's normal network to reach the hub.
   (WebRTC calls inside the room's browser, for instance).
 
 Docker 26 and later give internal networks no outside DNS, so the room
-cannot even look names up through the home's resolver.
+cannot even look names up through the home's resolver. An internal network
+still has an address of the computer itself, and with it whatever listens
+there; `compose.node.yaml` closes that too (Docker 28 and later;
+`./cozycast.sh` says so if it cannot).
 
 ## The hub side
 

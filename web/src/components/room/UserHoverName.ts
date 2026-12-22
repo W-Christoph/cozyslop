@@ -6,4 +6,4 @@ export function userIdentity(user: Pick<User, 'key' | 'anonymous' | 'username'> 
   return anonymous ? `Anon(${key.replace(/^a:/, '').slice(0, 4)})` : typeof user === 'string' ? key : user.username
 }
 
-export interface HoverName { user: User; x: number; y: number; left: boolean }
+export interface HoverName { user: User; x: number; y: number; left: boolean; below?: boolean }

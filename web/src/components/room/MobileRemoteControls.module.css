@@ -1,7 +1,6 @@
 .controls {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   background: var(--color-menu);
   padding: var(--space-4) var(--space-2);
   gap: 10px;
@@ -15,6 +14,13 @@
 .keyboard button { width: 100%; }
 .input { font-size: 16px; position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; bottom: 0; left: 0; pointer-events: none; }
 .controls .scroll { flex: 0.5; }
+/* A phone held sideways has no height for all of them in one column. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .controls { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(2.2em, 1fr); gap: 6px; width: 7em; padding: 6px; }
+  .controls button { min-height: 0; }
+  .controls img { height: 2em; max-height: 100%; }
+  .keyboard { grid-column: 1 / -1; min-height: 0; }
+}
 @media (max-width: 780px) and (orientation: portrait) {
   .controls { flex-direction: row; width: 100%; height: 6em; }
   .keyboard { flex: 1; }

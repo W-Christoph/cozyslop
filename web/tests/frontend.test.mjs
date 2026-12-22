@@ -70,7 +70,7 @@ const server = await createServer({
     load(id) { if (id.startsWith('\0fixture:')) return mocks[id.slice(9)] },
   }],
 })
-let readableNameColor, cropKeyboard, useDialogFocus, Button, ButtonLink, Modal, Input, FormActions, AvatarChooser, ProfileEditor, SettingsDialog, profileChanged, userIdentity, ChatPanel, MessageGroup, MessageList, ChatPreview, MediaModal, RemoteScreen, AccountRow, NekoClient, KickedScreen, DesktopUploadStatus, PermissionRow, PermissionFields, PermissionTable, BanDate, Notice, blankPermission, config, App, useRoom, VideoArea
+let readableNameColor, cropKeyboard, useDialogFocus, Button, ButtonLink, Modal, Input, FormActions, AvatarChooser, ProfileEditor, SettingsDialog, profileChanged, userIdentity, ChatPanel, MessageGroup, MessageList, ChatPreview, MediaModal, RemoteScreen, AccountRow, NekoClient, KickedScreen, DesktopUploadStatus, PermissionRow, PermissionFields, PermissionTable, BanDate, Notice, blankPermission, config, App, useRoom, useScreenKeyboard, useCameraStrip, VideoArea
 let ChatInput, MessageEditor
 let useDesktopPaste, PasteDialog, useMobileKeyboard, RoomSection, ResetPasswordPage, ResetLinkModal, LoginPage
 let AdminPage, RoomsTab, RoomModal, roomNameError, nekoUrlError, PairingRequests, PairingAnswer
@@ -118,6 +118,8 @@ try {
   ;({ DesktopUploadStatus } = await server.ssrLoadModule('/src/components/room/DesktopUpload.tsx'))
   ;({ App } = await server.ssrLoadModule('/src/app/App.tsx'))
   ;({ useRoom } = await server.ssrLoadModule('/src/room/useRoom.ts'))
+  ;({ useCameraStrip } = await server.ssrLoadModule('/src/components/room/useRoomFullscreen.ts'))
+  ;({ useScreenKeyboard } = await server.ssrLoadModule('/src/components/room/useScreenKeyboard.ts'))
   ;({ VideoArea } = await server.ssrLoadModule('/src/components/room/VideoArea.tsx'))
   ;({ default: config } = await server.ssrLoadModule('/vite.config.ts'))
 } finally { await server.close() }
@@ -258,6 +260,45 @@ for (const editing of [false, true]) {
     f.unmount(); assert.equal(listeners.size, 0)
   })
 }
+
+test('the room keeps to what is visible above a phone keyboard, not under a zoom or a browser bar', (t) => {
+  const f = fixture(t), view = new EventTarget(), doc = new EventTarget()
+  class Field { constructor(where) { this.where = where } closest(selector) { return selector.includes(this.where) ? this : null } }
+  const chat = new Field('aside'), remote = new Field('main'), dialog = new Field('dialog')
+  Object.assign(view, { height: 789, offsetTop: 0, scale: 1 })
+  Object.assign(doc, { documentElement: { clientHeight: 789 }, activeElement: null })
+  globals(t, { document: doc, window: { visualViewport: view }, HTMLTextAreaElement: Field })
+  const page = { current: { contains: () => true } }
+  const render = () => { let now; f.render(() => { now = useScreenKeyboard(page) }); return now }
+  const change = (values, field, event = 'resize') => {
+    Object.assign(view, values); doc.activeElement = field
+    view.dispatchEvent(new Event(event))
+    return render()
+  }
+  assert.equal(render(), null)
+  assert.deepEqual(change({ height: 477, offsetTop: 312 }, chat), { top: 312, bottom: 0, chat: true })
+  assert.deepEqual(change({ offsetTop: 0 }, chat, 'scroll'), { top: 0, bottom: 312, chat: true })
+  assert.deepEqual(change({}, remote), { top: 0, bottom: 312, chat: false })
+  doc.fullscreenElement = {}
+  assert.deepEqual(change({}, chat), { top: 0, bottom: 336, chat: true }, 'with the navigation bar')
+  doc.fullscreenElement = null
+  assert.equal(change({}, dialog), null)
+  assert.equal(change({}, {}), null, 'nothing is written in')
+  assert.equal(change({ scale: 1.6 }, chat), null, 'zoomed in')
+  assert.equal(change({ scale: 1, height: 733 }, chat), null, 'only the address bar')
+})
+
+test('the page covers the strip beside the camera only while it uses it', (t) => {
+  const f = fixture(t), viewport = { content: 'width=device-width' }
+  globals(t, { document: { querySelector: () => viewport } })
+  const render = (on) => f.render(() => { useCameraStrip(on) })
+  render(false)
+  assert.equal(viewport.content, 'width=device-width')
+  render(true)
+  assert.equal(viewport.content, 'width=device-width, viewport-fit=cover')
+  render(false)
+  assert.equal(viewport.content, 'width=device-width')
+})
 
 test('profile dirtiness compares nickname, colour and a pending avatar', () => {
   const user = { nickname: 'Alice', nameColor: '#FF9900' }

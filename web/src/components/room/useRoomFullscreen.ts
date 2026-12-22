@@ -1,5 +1,5 @@
 import type { RefObject } from 'preact'
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 export function useRoomFullscreen(page: RefObject<HTMLDivElement | null>) {
   const [fullscreen, setFullscreen] = useState(false)
@@ -41,4 +41,17 @@ export function useRoomFullscreen(page: RefObject<HTMLDivElement | null>) {
     }
   }
   return { fullscreen, idle, wake, toggle, error }
+}
+
+// Fullscreen on a phone held upright reaches under the camera. The browser
+// tells how high that strip is (safe-area-inset-top) only to a page that says
+// it covers the whole screen; everywhere else it keeps clear of it by itself.
+export function useCameraStrip(on: boolean) {
+  useLayoutEffect(() => {
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+    if (!on || !viewport) return
+    const before = viewport.content
+    viewport.content = `${before}, viewport-fit=cover`
+    return () => { viewport.content = before }
+  }, [on])
 }

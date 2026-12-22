@@ -10,7 +10,7 @@ import styles from './VideoArea.module.css'
 const mobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
 
 // hidden: chat has the stream's place (chat view); the screen stays mounted.
-export function VideoArea({ hidden = false, disconnected, error, fullscreen }: { hidden?: boolean; disconnected: boolean; error: string; fullscreen: boolean }) {
+export function VideoArea({ hidden = false, disconnected, error }: { hidden?: boolean; disconnected: boolean; error: string }) {
   const store = useRoomStore()
   const drop = useDesktopDrop()
   const pointer = useRef({ x: store.neko.screen.width / 2, y: store.neko.screen.height / 2 })
@@ -36,7 +36,7 @@ export function VideoArea({ hidden = false, disconnected, error, fullscreen }: {
     void video.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true))
   }
   return (
-    <div hidden={hidden} class={`${styles.area} ${fullscreen ? '' : styles.fitted}`}>
+    <div hidden={hidden} class={styles.area}>
       <main class={styles.screen} aria-label="Room screen" {...drop}>
         <DesktopUploadStatus />
         {error && <div role="alert" class={styles.error}>{error}</div>}

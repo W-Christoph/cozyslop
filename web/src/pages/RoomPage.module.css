@@ -30,8 +30,21 @@
 .stage .toolbar { grid-area: bar; min-width: 0; -webkit-user-select: none; user-select: none; }
 @media (max-width: 780px) and (orientation: portrait) {
   .page { flex-direction: column; height: 100dvh; }
-  .page:not(.fullscreen) .videoWrapper { flex: none; }
-  .fullscreen .videoWrapper { flex: 0 0 55%; }
+  .videoWrapper { flex: none; }
+}
+
+/* Fullscreen upright: the strip beside the phone's camera has the people. */
+.camera { flex: none; min-height: env(safe-area-inset-top); display: flex; align-items: center; background: var(--color-border); }
+.keyboard .camera { height: env(safe-area-inset-top); overflow: hidden; }
+
+/* A phone's keyboard is open: the room keeps to what is visible above it
+   (useScreenKeyboard). While writing in the chat the toolbar makes room. */
+.keyboard { padding: var(--above) 0 var(--below); }
+.writing .toolbar { display: none; }
+/* Typing on the desktop: the chat can be read, not written in. */
+.keyboard:not(.writing) [data-chat-input] { display: none; }
+@media (max-height: 480px) and (orientation: landscape) {
+  .keyboard .toolbar { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

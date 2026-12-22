@@ -76,9 +76,10 @@ Moderation and rights
       every viewer is pinned to the room's stream (`docs/ideas.md`).
 
 Frontend
-- [ ] Phones: the chat input is said to scroll (reported by one person, not
-      reproduced). Perhaps it was iOS Safari zooming in on a field whose text
-      is under 16px: it is 16px on touch screens since 2026-12-22. Ask them.
+- [ ] Phones: the chat input was said to scroll. Seen in Chrome on Android:
+      the keyboard pushed the stream off the page. Fixed on 2026-12-22
+      (`useScreenKeyboard`), and the field is 16px so that iOS does not zoom.
+      Not tried on an iPhone.
 
 UI: left over after the redesign follow-up of 2026-10-05
 - [ ] The type scale in `tokens.css` names the sizes in use (13 steps,

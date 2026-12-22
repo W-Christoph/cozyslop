@@ -17,7 +17,8 @@ import { UserCard } from '../components/room/UserCard'
 import type { HoverName } from '../components/room/UserHoverName'
 import { UserStrip } from '../components/room/UserStrip'
 import { VideoArea } from '../components/room/VideoArea'
-import { useRoomFullscreen } from '../components/room/useRoomFullscreen'
+import { useCameraStrip, useRoomFullscreen } from '../components/room/useRoomFullscreen'
+import { useScreenKeyboard } from '../components/room/useScreenKeyboard'
 import { useRoomPresence } from '../components/room/useRoomPresence'
 import { useAwayLine } from '../components/room/useAwayLine'
 import { useRoomShortcuts } from '../components/room/useRoomShortcuts'
@@ -50,6 +51,7 @@ export function RoomPage() {
   const store = useRoomStore()
   const page = useRef<HTMLDivElement>(null)
   const { fullscreen, idle, wake, toggle, error } = useRoomFullscreen(page)
+  const keyboard = useScreenKeyboard(page)
   const [chatOpen, setChatOpen] = useState(true)
   const [userlistHidden, setUserlistHidden] = useState(false)
   // Windows over the room: the desktop's files, the room's settings and the
@@ -68,9 +70,14 @@ export function RoomPage() {
   const narrow = useMediaQuery('(max-width: 780px)')
   // Phones held upright show the chat under the stream, across the width.
   const phone = useMediaQuery('(max-width: 780px) and (orientation: portrait)')
+  // Fullscreen puts the toolbar, the people and the chat over the stream. Not
+  // upright on a phone: there is room for all of them around it.
+  const onStream = fullscreen && !phone
+  const upright = fullscreen && phone
+  useCameraStrip(upright)
   // Join and leave lines live here: the chat moves into the chat view and back.
   const lines = useChatEvents(store)
-  const left = fullscreen || (preferences.value.userlistOnLeft && !narrow)
+  const left = onStream || (preferences.value.userlistOnLeft && !narrow)
   const admin = store.rights.value.admin
   useRoomPresence()
   useAwayLine()
@@ -87,7 +94,7 @@ export function RoomPage() {
   // the chat's column (if it was open). Phones keep their chat under a bar.
   const stage = chatView && !phone
   // Upright on a phone the chat fills what is under the stream: it stays.
-  const chatShown = chatOpen || chatView || (phone && !fullscreen)
+  const chatShown = chatOpen || chatView || phone
   const unreadChat = useUnreadChat(chatShown)
   useEffect(() => {
     if ((!admin && roomWindow === 'settings') || (!files && roomWindow === 'files') || (!watchlog && roomWindow === 'watchlog')) setRoomWindow(null)
@@ -104,7 +111,7 @@ export function RoomPage() {
   useEffect(() => { store.neko.setStreamBuffer(streamBuffer) }, [store, streamBuffer])
   useEffect(() => { store.neko.setTcpOnly(tcpOnly) }, [store, tcpOnly])
   useEffect(() => () => { settingsOpen.value = null }, [])
-  useEffect(() => { setHover(null) }, [fullscreen, left, userlistHidden, idle])
+  useEffect(() => { setHover(null) }, [fullscreen, left, userlistHidden, onStream && idle])
   const overlay = personalSettings || roomWindow !== null
   useRoomShortcuts({
     windowOpen: overlay,
@@ -123,8 +130,8 @@ export function RoomPage() {
     {personalSettings && <SettingsDialog />}
   </>
   return (
-    <div ref={page} class={`${styles.page} ${fullscreen ? styles.fullscreen : ''} ${fullscreen && idle && !overlay ? styles.idle : ''} ${stage ? styles.stage : ''} ${stage && userlistHidden ? styles.noPeople : ''} ${stage && !chatOpen ? styles.chatClosed : ''}`}
-      style={{ '--screen-ratio': screen.width > 0 && screen.height > 0 ? screen.width / screen.height : 16 / 9, '--chat-size': `max(${0.12 * chatWidth}%, ${0.15 * chatWidth}em)` }}
+    <div ref={page} class={`${styles.page} ${onStream ? styles.fullscreen : ''} ${onStream && idle && !overlay ? styles.idle : ''} ${stage ? styles.stage : ''} ${stage && userlistHidden ? styles.noPeople : ''} ${stage && !chatOpen ? styles.chatClosed : ''} ${keyboard ? styles.keyboard : ''} ${keyboard?.chat ? styles.writing : ''}`}
+      style={{ '--screen-ratio': screen.width > 0 && screen.height > 0 ? screen.width / screen.height : 16 / 9, '--chat-size': `max(${0.12 * chatWidth}%, ${0.15 * chatWidth}em)`, '--above': `${keyboard?.top ?? 0}px`, '--below': `${keyboard?.bottom ?? 0}px` }}
       onMouseMove={wake} onTouchStart={wake} onKeyDown={wake}
       // Icons, avatars and the stream are not things to drag around. The
       // chat keeps its text and pictures draggable.
@@ -132,20 +139,21 @@ export function RoomPage() {
         const from = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement
         if (!from?.closest('aside, [data-chat-stage]')) e.preventDefault()
       }}>
-      {!userlistHidden && left && <UserStrip left fullscreen={fullscreen} hover={hover} onHover={setHover} />}
+      {upright && <div class={styles.camera}>{!userlistHidden && <UserStrip left={false} top fullscreen={false} hover={hover} onHover={setHover} />}</div>}
+      {!userlistHidden && left && <UserStrip left fullscreen={onStream} hover={hover} onHover={setHover} />}
       {stage && !userlistHidden && <PeoplePanel />}
       <div class={styles.videoWrapper}>
         {stage ? <ChatStage lines={lines} actions={!chatOpen} /> : chatView && <ChatViewBar preview />}
-        <VideoArea hidden={chatView} disconnected={!connected && wasConnected.current} error={error} fullscreen={fullscreen} />
-        <div class={styles.toolbar} data-remote-passthrough={fullscreen || undefined}>
-          <Controls fullscreen={fullscreen} userlistHidden={userlistHidden} chatOpen={chatOpen} chatView={chatView} unreadChat={unreadChat} window={roomWindow} watchlog={watchlog}
+        <VideoArea hidden={chatView} disconnected={!connected && wasConnected.current} error={error} />
+        <div class={styles.toolbar} data-remote-passthrough={onStream || undefined}>
+          <Controls fullscreen={fullscreen} onStream={onStream} userlistHidden={userlistHidden} chatOpen={chatOpen} chatView={chatView} unreadChat={unreadChat} window={roomWindow} watchlog={watchlog}
             onToggleUsers={() => setUserlistHidden((value) => !value)} onPersonalSettings={() => { settingsOpen.value = 'appearance' }}
             onChat={setChatOpen} onWindow={openWindow} onFullscreen={() => { void toggle() }} />
-          {!userlistHidden && !left && <UserStrip left={false} fullscreen={false} folded={stage} hover={hover} onHover={setHover} />}
+          {!userlistHidden && !left && !upright && !keyboard && <UserStrip left={false} fullscreen={false} folded={stage} hover={hover} onHover={setHover} />}
         </div>
       </div>
       {stage && chatOpen && <ChatViewActions corner />}
-      {!stage && <Sidebar chatOpen={chatShown} lines={lines} fullscreen={fullscreen} idle={idle && !overlay} />}
+      {!stage && <Sidebar chatOpen={chatShown} lines={lines} fullscreen={onStream} idle={idle && !overlay} />}
       {personalSettings && <SettingsDialog onClose={wake} />}
       {roomWindow === 'files' && files && <FilesWindow onClose={closeWindow} />}
       {roomWindow === 'settings' && admin && <RoomSettingsWindow onClose={closeWindow} />}

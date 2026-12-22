@@ -26,6 +26,21 @@
   .user { font-size: 0.75em; }
   .left { display: none; }
 }
+/* Beside the camera, which is in the middle on most phones, and clear of the
+   screen's round corners. */
+.top { flex: 1; min-width: 0; height: 2.6em; gap: 64px; padding: 0 12px; overflow: hidden; background: none; }
+.top::before, .top::after { content: none; }
+.side { flex: 1 1 0; min-width: 0; display: flex; gap: 4px; overflow: auto; scrollbar-width: none; }
+.side .user { margin: 0; }
+/* A phone held sideways: the height goes to the stream. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .bottom, .bottom.names, .bottom.small, .bottom.small.names { height: 2.4em; }
+  .bottom .name { display: none; }
+}
+/* Narrower ones have the small pictures already (UserAvatar). */
+@media (min-width: 781px) and (max-height: 480px) and (orientation: landscape) {
+  .bottom:not(.small) .avatar { zoom: 0.55; }
+}
 /* Folding away under the toolbar for the chat view, and back: the toolbar
    slides down and up with it. After the other heights, and at least as
    specific, so that it wins over all of them. */

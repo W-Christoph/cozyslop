@@ -53,7 +53,7 @@ export function ChatInput({ inputRef, onEdit }: { inputRef: RefObject<HTMLTextAr
         onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); inputRef.current?.focus() } }}>
         {/* maxlength as an attribute: Preact clears the maxLength property to 0, which
             blocks typing once a visitor turns out to be logged in. */}
-        <textarea {...mentions.inputProps} aria-label="Chat message" placeholder={connected ? undefined : 'Reconnecting…'} ref={inputRef} value={text} rows={1} maxlength={anonymous ? 250 : undefined}
+        <textarea {...mentions.inputProps} aria-label="Chat message" placeholder={connected ? undefined : 'Reconnecting…'} ref={inputRef} value={text} rows={1} enterkeyhint="send" maxlength={anonymous ? 250 : undefined}
           class={`${styles.textarea} ${!text && store.rights.value.image ? styles.withUploads : ''}`}
           onBlur={() => { stopTyping(); mentions.close() }}
           onInput={(e) => {

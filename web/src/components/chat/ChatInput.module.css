@@ -5,6 +5,8 @@
 .uploader { position: relative; }
 .wrapper { background: var(--color-accent) var(--noise); border-radius: 5px; padding: 10px; cursor: text; }
 .textarea { display: block; color: var(--color-text); background: transparent; resize: none; width: 100%; height: 18px; border: 0; padding: 0; font: 15px/18px var(--font-sans); }
+/* A phone held sideways with its keyboard open leaves about one line. */
+@media (max-height: 480px) and (orientation: landscape) { .chatbox { margin: 6px 10px 4px; } }
 /* iOS zooms the page in on a field whose text is smaller than 16px. */
 @media (pointer: coarse) { .textarea { font-size: 16px; } }
 .textarea:focus { outline: none; }

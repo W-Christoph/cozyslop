@@ -48,9 +48,8 @@
 .disconnected img { opacity: 0.45; }
 .state.audio img { width: 48px; height: 48px; opacity: 0.8; }
 @media (max-width: 780px) and (orientation: portrait) {
-  .area { flex-direction: column; }
-  .fitted { flex: none; }
-  .fitted .screen { flex: none; height: min(calc(100vw / var(--screen-ratio)), 55dvh); }
+  .area { flex-direction: column; flex: none; }
+  .screen { flex: none; height: min(calc(100vw / var(--screen-ratio)), 0.55 * (100dvh - var(--above) - var(--below))); }
 }
 
 .status { position: absolute; top: var(--space-2); left: var(--space-2); padding: var(--space-1) var(--space-2); background: var(--color-overlay); color: var(--color-crop-white); border-radius: var(--radius); font-size: 0.75em; pointer-events: none; }

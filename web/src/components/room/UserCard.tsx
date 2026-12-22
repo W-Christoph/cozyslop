@@ -27,7 +27,7 @@ export function UserCard({ hover }: { hover: HoverName | null }) {
     return () => window.removeEventListener('resize', clamp)
   }, [hover, user, remote, muted])
   if (!hover || !user) return null
-  return <div ref={card} role="tooltip" class={`${surface.surface} ${styles.tooltip} ${hover.left ? surface.right : surface.top} ${user.active ? styles.online : styles.away}`}
+  return <div ref={card} role="tooltip" class={`${surface.surface} ${styles.tooltip} ${hover.left ? surface.right : hover.below ? surface.bottom : surface.top} ${user.active ? styles.online : styles.away}`}
     style={{ left: hover.x, top: hover.y }}>
     <strong>{user.nickname}</strong>
     <span>{userIdentity(user)}</span>

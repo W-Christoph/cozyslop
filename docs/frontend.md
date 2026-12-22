@@ -114,6 +114,12 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   covering the session lookup, server connection and desktop connection.
   Joining waits for `/api/me` and any legacy login to finish; other pages keep
   the whole-page session loading screen.
+- Fullscreen on a phone held upright keeps the toolbar and the chat under the
+  stream. The people move to the strip beside the camera, left and right of
+  it; the stream starts below (`useCameraStrip`, `safe-area-inset-top`).
+- A phone's keyboard lies over the page; while it is open the room keeps to
+  the visible part (`useScreenKeyboard`, from `visualViewport`), so that the
+  stream stays in sight. Writing in the chat hides the toolbar meanwhile.
 - Portrait phones use one playback/chat toolbar row and a keyboard-accessible
   More menu for secondary actions. The stream follows the desktop aspect ratio,
   capped at 55% of the viewport; remote controls keep their own row. Touch message

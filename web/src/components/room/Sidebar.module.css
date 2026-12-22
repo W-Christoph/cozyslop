@@ -2,6 +2,10 @@
 .sidebar[hidden] { display: none; }
 .transparent { position: absolute; top: 0; right: 0; height: calc(100% - 3em); z-index: 3; background: transparent; color: var(--color-crop-white); text-shadow: 0 1px 2px var(--color-border); }
 .host { visibility: hidden; }
+/* Above a phone's keyboard (--above and --below: RoomPage). */
+@media (max-height: 480px) and (orientation: landscape) {
+  .transparent { top: var(--above); height: calc(100% - var(--above) - max(3em, var(--below))); }
+}
 @media (max-width: 780px) and (orientation: portrait) {
   .sidebar { width: 100%; flex: 1; }
   .transparent { position: relative; height: auto; }

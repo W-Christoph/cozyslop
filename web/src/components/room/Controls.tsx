@@ -10,6 +10,7 @@ import styles from './Controls.module.css'
 
 interface Props {
   fullscreen: boolean
+  onStream: boolean // the toolbar lies over the stream
   userlistHidden: boolean
   chatOpen: boolean
   chatView: boolean // chat has the stream's place and cannot be hidden
@@ -23,7 +24,7 @@ interface Props {
   onFullscreen: () => void
 }
 
-export function Controls({ fullscreen, userlistHidden, chatOpen, chatView, unreadChat, window, watchlog, onToggleUsers, onPersonalSettings, onChat, onWindow, onFullscreen }: Props) {
+export function Controls({ fullscreen, onStream, userlistHidden, chatOpen, chatView, unreadChat, window, watchlog, onToggleUsers, onPersonalSettings, onChat, onWindow, onFullscreen }: Props) {
   const store = useRoomStore()
   const host = store.isHost.value
   const holder = store.remoteHolder.value
@@ -38,8 +39,8 @@ export function Controls({ fullscreen, userlistHidden, chatOpen, chatView, unrea
   const upload = store.desktopUpload.value
   const uploading = upload.state === 'uploading'
   return (
-    <div class={`${styles.controls} ${fullscreen ? styles.fullscreen : ''} ${fullscreen && host ? styles.host : ''}`}>
-      {!(fullscreen && host) && <div class={`${styles.group} ${styles.navigation}`}>
+    <div class={`${styles.controls} ${onStream ? styles.fullscreen : ''} ${onStream && host ? styles.host : ''}`}>
+      {!(onStream && host) && <div class={`${styles.group} ${styles.navigation}`}>
         <RoomTooltip label="Home"><a class={styles.home} href="/" aria-label="Home"><img src="/svg/home.svg" alt="" /></a></RoomTooltip>
         {preferences.value.subtitleCover && <IconButton class={`${styles.quiet} ${coverShown.value ? styles.on : ''}`} icon="subtitles"
           label={coverShown.value ? 'Hide subtitle cover' : 'Cover subtitles'} aria-pressed={coverShown.value} onClick={() => { coverShown.value = !coverShown.value }} />}
@@ -71,7 +72,7 @@ export function Controls({ fullscreen, userlistHidden, chatOpen, chatView, unrea
             updatePreferences(value === 0 ? { muted: true } : { volume: value, muted: false })
           }} />
       </div>
-      {!(fullscreen && host) && <div class={`${styles.group} ${styles.right}`}>
+      {!(onStream && host) && <div class={`${styles.group} ${styles.right}`}>
         <IconButton class={`${styles.quiet} ${styles.sideOnly}`} icon="settings" label="Personal settings" onClick={onPersonalSettings} />
         {/* On a phone held upright, where the chat stays under the stream,
             it takes the chat's place. */}
@@ -81,7 +82,7 @@ export function Controls({ fullscreen, userlistHidden, chatOpen, chatView, unrea
         <IconButton shortcut="chat" icon="message-circle" label={chatOpen ? 'Hide chat' : `Show chat${unreadChat ? `, ${unreadChat} new messages` : ''}`}
           tooltip={chatView ? 'The chat stays open in the chat view' : undefined} disabled={chatView}
           class={`${styles.quiet} ${styles.chat} ${chatOpen ? styles.on : ''} ${chatView ? styles.held : ''}`} aria-pressed={chatOpen} badge={chatOpen || chatView ? 0 : unreadChat} onClick={() => onChat(!chatOpen)} />
-        {!fullscreen && <MoreMenu watchlog={watchlog} onPersonalSettings={onPersonalSettings} onWindow={onWindow} />}
+        {!onStream && <MoreMenu watchlog={watchlog} onPersonalSettings={onPersonalSettings} onWindow={onWindow} />}
       </div>}
     </div>
   )

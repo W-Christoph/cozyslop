@@ -387,6 +387,17 @@ func spaHandler(web fs.FS) http.Handler {
 		}
 		if _, err := fs.Stat(web, name); err != nil {
 			r.URL.Path = "/"
+			name = "index.html"
+		}
+		switch {
+		case w.Header().Get("Cache-Control") != "":
+		case name == "index.html":
+			// Asked for again each time: it names the current scripts, and
+			// an old copy would keep the version before an update.
+			w.Header().Set("Cache-Control", "no-cache")
+		case strings.HasPrefix(name, "assets/"):
+			// Named after their content.
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		files.ServeHTTP(w, r)
 	})

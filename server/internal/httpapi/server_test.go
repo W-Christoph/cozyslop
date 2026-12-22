@@ -53,3 +53,23 @@ func TestPageHeaders(t *testing.T) {
 		}
 	}
 }
+
+// After an update the page is the new one, and only new scripts are loaded.
+func TestPageCaching(t *testing.T) {
+	file := &fstest.MapFile{Data: []byte("x")}
+	handler := New(Deps{Web: fstest.MapFS{"index.html": file, "assets/index-abc.js": file, "png/favicon.png": file}}).Handler()
+	for path, want := range map[string]string{
+		"/":                    "no-cache",
+		"/room/default":        "no-cache",
+		"/assets/index-old.js": "no-cache", // gone: the page instead
+		"/assets/index-abc.js": "public, max-age=31536000, immutable",
+		"/png/favicon.png":     "",
+		"/reset/token":         "no-store",
+	} {
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest("GET", path, nil))
+		if got := res.Header().Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control %q, want %q", path, got, want)
+		}
+	}
+}

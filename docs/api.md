@@ -420,8 +420,12 @@ an additional 64 KiB of multipart overhead, with the file limit checked
 separately. Permission is checked before reading and again before posting.
 Content determines the type and extension; the supplied filename and MIME
 type do not. Chat images undergo a dimension check with the same limits as
-avatars and a full decode (all GIF frames), then are stored unchanged to
-preserve animation. MP4 requires an ISO BMFF `ftyp` signature at offset 4;
+avatars and a full decode (all GIF frames). JPEG, PNG and WebP images are then
+stored without their metadata (place, time, camera, comments); only the
+orientation and the colour profile are kept, and the picture is not compressed
+again. In MP4, QuickTime and WebM videos the metadata, and in the first two any
+track that is neither picture nor sound, is overwritten in place. GIFs are
+stored unchanged. MP4 requires an ISO BMFF `ftyp` signature at offset 4;
 WebM requires an EBML header. Media files are deleted when their chat messages
 are removed or pruned.
 

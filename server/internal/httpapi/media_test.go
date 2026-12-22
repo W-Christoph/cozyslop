@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -350,7 +351,12 @@ func TestChatMediaAccepted(t *testing.T) {
 			} else {
 				data = testImage(t, format)
 			}
-			a.upload(c, "/api/rooms/default/media", "file", "wrong.exe", data, 204, "")
+			sent := data
+			if format == "jpg" { // metadata does not reach the others
+				comment := append([]byte{0xFF, 0xFE, 0, 8}, "Berlin"...)
+				sent = slices.Concat(data[:2], comment, data[2:])
+			}
+			a.upload(c, "/api/rooms/default/media", "file", "wrong.exe", sent, 204, "")
 			history, err := a.st.ChatHistory(context.Background(), "default")
 			if err != nil || len(history) != i+1 {
 				t.Fatalf("history: %v %v", history, err)

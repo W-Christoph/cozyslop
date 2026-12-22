@@ -132,7 +132,8 @@ func (s *Server) uploadError(w http.ResponseWriter, r *http.Request, err error) 
 }
 
 // decodeUpload checks dimensions before allocating pixels. Avatars use only
-// the first GIF frame; chat validates every frame and retains the original file.
+// the first GIF frame; chat validates every frame and keeps the file, without
+// its metadata (stripUpload).
 func decodeUpload(f *os.File, allFrames bool) (image.Image, string, error) {
 	decodeSlots <- struct{}{}
 	defer func() { <-decodeSlots }()
@@ -397,6 +398,9 @@ func (s *Server) uploadChatMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, ext, err = decodeUpload(f, true)
+		if err == nil {
+			err = stripUpload(f, ext)
+		}
 		if errors.Is(err, errUnsupportedMedia) {
 			writeError(w, http.StatusUnsupportedMediaType, "Unsupported file type.")
 			return
@@ -406,6 +410,17 @@ func (s *Server) uploadChatMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		typ = "image"
+	}
+	if typ == "video" {
+		err := stripVideo(f, ext)
+		if errors.Is(err, errUnsupportedMedia) {
+			writeError(w, http.StatusUnsupportedMediaType, "Unsupported file type.")
+			return
+		}
+		if err != nil {
+			s.internalError(w, r, err)
+			return
+		}
 	}
 	name, err := randomMediaName(ext)
 	if err == nil {

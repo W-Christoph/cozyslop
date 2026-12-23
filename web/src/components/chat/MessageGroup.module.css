@@ -66,3 +66,10 @@
 [data-chat-wide] .timestamp { font-size: 0.75em; }
 [data-chat-wide] .subMessage { padding: 0.1em 3em 0.1em 4.5em; border-radius: 0; font-size: 1em; line-height: 1.375; }
 [data-chat-wide] .subMessage.last { padding-bottom: 0.1em; }
+/* On a phone the rows use its whole width. */
+[data-chat-phone] .avatarSlot { left: 0.75em; }
+[data-chat-phone] .username { padding: 0 0.75em 0 4em; }
+[data-chat-phone] .subMessage { padding: 0.1em 0.75em 0.1em 4em; }
+/* No room beside a long name: the time goes under it, in one piece. */
+[data-chat-phone] .username { flex-wrap: wrap; row-gap: 0; overflow-wrap: anywhere; }
+[data-chat-phone] .timestamp { white-space: nowrap; }

@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { backCloses } from '../ui/backCloses'
 import { IconButton } from './IconButton'
 import { useRoomStore } from './RoomContext'
 import type { RoomWindow } from '../../pages/RoomPage'
 import styles from './MoreMenu.module.css'
 
-export function MoreMenu({ watchlog, onPersonalSettings, onWindow }: {
+// always: not only on phones held upright, where the toolbar has it.
+export function MoreMenu({ always = false, watchlog, onPersonalSettings, onWindow }: {
+  always?: boolean
   watchlog: boolean
   onPersonalSettings: () => void
   onWindow: (window: RoomWindow) => void
@@ -32,14 +35,16 @@ export function MoreMenu({ watchlog, onPersonalSettings, onWindow }: {
       if (!root.current?.contains(event.target as Node)) close()
     }
     const phone = window.matchMedia('(max-width: 780px) and (orientation: portrait)')
-    const resize = () => { if (!phone.matches) close() }
+    const resize = () => { if (!always && !phone.matches) close() }
+    const release = backCloses(close)
     document.addEventListener('pointerdown', outside)
     phone.addEventListener('change', resize)
     return () => {
+      release()
       document.removeEventListener('pointerdown', outside)
       phone.removeEventListener('change', resize)
     }
-  }, [open])
+  }, [open, always])
   const rows = [
     { icon: 'settings', label: 'Personal settings', action: onPersonalSettings },
     ...(store.rights.value.upload ? [{ icon: 'folder', label: 'Files of the desktop', action: () => onWindow('files') }] : []),
@@ -47,7 +52,7 @@ export function MoreMenu({ watchlog, onPersonalSettings, onWindow }: {
     ...(store.rights.value.admin ? [{ icon: 'room-settings', label: 'Room settings', action: () => onWindow('settings') }] : []),
     { icon: 'home', label: 'Home', href: '/' },
   ]
-  return <div ref={root} class={styles.more} onKeyDown={(event) => {
+  return <div ref={root} class={`${styles.more} ${always ? styles.always : ''}`} onKeyDown={(event) => {
     if (!open) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setOpen(true) }
       return

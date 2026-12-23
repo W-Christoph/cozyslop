@@ -8,8 +8,9 @@ import styles from './UploadControls.module.css'
 
 const accepted = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'video/mp4', 'video/webm']
 
-export function UploadControls({ visible, receiveFile }: {
+export function UploadControls({ visible, screenshots = true, receiveFile }: {
   visible: boolean
+  screenshots?: boolean // there is a stream to take one of (not in the chat view)
   receiveFile: RefObject<((file: File) => void) | null>
 }) {
   const store = useRoomStore()
@@ -64,10 +65,10 @@ export function UploadControls({ visible, receiveFile }: {
     }
   }
   return <>
-    <div class={styles.controls} ref={controls} hidden={!visible}>
+    <div data-upload-controls class={styles.controls} ref={controls} hidden={!visible}>
       <input ref={chooser} type="file" aria-label="Choose chat media" class={styles.file} accept={accepted.join(',')}
         onChange={(e) => { const chosen = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (chosen) select(chosen) }} />
-      <RoomTooltip label="Screenshot video"><button type="button" aria-label="Screenshot video" onClick={capture}><img src="/svg/screen_shot.svg" alt="" /></button></RoomTooltip>
+      {screenshots && <RoomTooltip label="Screenshot video"><button type="button" aria-label="Screenshot video" onClick={capture}><img src="/svg/screen_shot.svg" alt="" /></button></RoomTooltip>}
       <RoomTooltip label="Upload image or video"><button type="button" aria-label="Upload image or video" onClick={() => chooser.current?.click()}><img src="/svg/image.svg" alt="" /></button></RoomTooltip>
     </div>
     {error && <div class={styles.error} role="alert">{error}</div>}

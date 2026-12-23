@@ -3,7 +3,7 @@ import { useRoute } from 'preact-iso'
 import { me, preferences, serverSettings, settingsOpen } from '../app/state'
 import { useChatEvents } from '../components/chat/useChatEvents'
 import { ChatStage } from '../components/room/ChatStage'
-import { ChatViewActions, ChatViewBar } from '../components/room/ChatViewBar'
+import { ChatViewActions } from '../components/room/ChatViewBar'
 import { Controls } from '../components/room/Controls'
 import { FilesWindow } from '../components/room/FilesWindow'
 import { WatchlogWindow } from '../components/room/WatchlogWindow'
@@ -11,6 +11,7 @@ import { KickedScreen } from '../components/room/KickedScreen'
 import { RoomContext, useRoomStore, watchlogWanted, type WatchlogFocus } from '../components/room/RoomContext'
 import { Sidebar } from '../components/room/Sidebar'
 import { PeoplePanel } from '../components/room/PeoplePanel'
+import { PhoneChatBar } from '../components/room/PhoneChatBar'
 import { RoomSettingsWindow } from '../components/room/admin/RoomSettingsWindow'
 import { SettingsDialog } from '../components/settings/SettingsDialog'
 import { UserCard } from '../components/room/UserCard'
@@ -70,6 +71,8 @@ export function RoomPage() {
   const narrow = useMediaQuery('(max-width: 780px)')
   // Phones held upright show the chat under the stream, across the width.
   const phone = useMediaQuery('(max-width: 780px) and (orientation: portrait)')
+  // And held sideways there is no height for more than the chat view's chat.
+  const sideways = useMediaQuery('(max-height: 480px) and (orientation: landscape)')
   // Fullscreen puts the toolbar, the people and the chat over the stream. Not
   // upright on a phone: there is room for all of them around it.
   const onStream = fullscreen && !phone
@@ -91,8 +94,10 @@ export function RoomPage() {
   // Wide screens: the chat widens from its column into the stream's place and
   // the people come in on its left. The toolbar stays where it is, but slides
   // down as the user strip under it folds away; the buttons on go beside it, under
-  // the chat's column (if it was open). Phones keep their chat under a bar.
-  const stage = chatView && !phone
+  // the chat's column (if it was open). On phones the chat is the whole
+  // screen, under one bar (PhoneChatBar) in place of toolbar and people.
+  const phoneChat = chatView && (phone || sideways)
+  const stage = chatView && !phoneChat
   // Upright on a phone the chat fills what is under the stream: it stays.
   const chatShown = chatOpen || chatView || phone
   const unreadChat = useUnreadChat(chatShown)
@@ -130,7 +135,7 @@ export function RoomPage() {
     {personalSettings && <SettingsDialog />}
   </>
   return (
-    <div ref={page} class={`${styles.page} ${onStream ? styles.fullscreen : ''} ${onStream && idle && !overlay ? styles.idle : ''} ${stage ? styles.stage : ''} ${stage && userlistHidden ? styles.noPeople : ''} ${stage && !chatOpen ? styles.chatClosed : ''} ${keyboard ? styles.keyboard : ''} ${keyboard?.chat ? styles.writing : ''}`}
+    <div ref={page} class={`${styles.page} ${onStream ? styles.fullscreen : ''} ${onStream && idle && !overlay ? styles.idle : ''} ${stage ? styles.stage : ''} ${phoneChat ? styles.phoneChat : ''} ${stage && userlistHidden ? styles.noPeople : ''} ${stage && !chatOpen ? styles.chatClosed : ''} ${keyboard ? styles.keyboard : ''} ${keyboard?.chat ? styles.writing : ''}`}
       style={{ '--screen-ratio': screen.width > 0 && screen.height > 0 ? screen.width / screen.height : 16 / 9, '--chat-size': `max(${0.12 * chatWidth}%, ${0.15 * chatWidth}em)`, '--above': `${keyboard?.top ?? 0}px`, '--below': `${keyboard?.bottom ?? 0}px` }}
       onMouseMove={wake} onTouchStart={wake} onKeyDown={wake}
       // Icons, avatars and the stream are not things to drag around. The
@@ -140,20 +145,20 @@ export function RoomPage() {
         if (!from?.closest('aside, [data-chat-stage]')) e.preventDefault()
       }}>
       {upright && <div class={styles.camera}>{!userlistHidden && <UserStrip left={false} top fullscreen={false} hover={hover} onHover={setHover} />}</div>}
-      {!userlistHidden && left && <UserStrip left fullscreen={onStream} hover={hover} onHover={setHover} />}
+      {!userlistHidden && left && !phoneChat && <UserStrip left fullscreen={onStream} hover={hover} onHover={setHover} />}
       {stage && !userlistHidden && <PeoplePanel />}
       <div class={styles.videoWrapper}>
-        {stage ? <ChatStage lines={lines} actions={!chatOpen} /> : chatView && <ChatViewBar preview />}
+        {stage ? <ChatStage lines={lines} actions={!chatOpen} /> : phoneChat && <PhoneChatBar watchlog={watchlog} onPersonalSettings={() => { settingsOpen.value = 'appearance' }} onWindow={openWindow} />}
         <VideoArea hidden={chatView} disconnected={!connected && wasConnected.current} error={error} />
-        <div class={styles.toolbar} data-remote-passthrough={onStream || undefined}>
+        {!phoneChat && <div class={styles.toolbar} data-remote-passthrough={onStream || undefined}>
           <Controls fullscreen={fullscreen} onStream={onStream} userlistHidden={userlistHidden} chatOpen={chatOpen} chatView={chatView} unreadChat={unreadChat} window={roomWindow} watchlog={watchlog}
             onToggleUsers={() => setUserlistHidden((value) => !value)} onPersonalSettings={() => { settingsOpen.value = 'appearance' }}
             onChat={setChatOpen} onWindow={openWindow} onFullscreen={() => { void toggle() }} />
           {!userlistHidden && !left && !upright && !keyboard && <UserStrip left={false} fullscreen={false} folded={stage} hover={hover} onHover={setHover} />}
-        </div>
+        </div>}
       </div>
       {stage && chatOpen && <ChatViewActions corner />}
-      {!stage && <Sidebar chatOpen={chatShown} lines={lines} fullscreen={onStream} idle={idle && !overlay} />}
+      {!stage && <Sidebar chatOpen={chatShown} lines={lines} fullscreen={onStream} idle={idle && !overlay} phoneView={phoneChat} />}
       {personalSettings && <SettingsDialog onClose={wake} />}
       {roomWindow === 'files' && files && <FilesWindow onClose={closeWindow} />}
       {roomWindow === 'settings' && admin && <RoomSettingsWindow onClose={closeWindow} />}

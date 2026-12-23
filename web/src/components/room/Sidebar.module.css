@@ -11,6 +11,8 @@
   .transparent { position: relative; height: auto; }
   .host { visibility: visible; }
 }
+/* Last, to win over the column's width. */
+.phoneView { width: 100%; flex: 1; min-height: 0; overflow: hidden; }
 @keyframes enter { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .sidebar { animation: none; }

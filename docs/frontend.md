@@ -76,10 +76,13 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   the toolbar keeps its place sideways (the user strip under it goes), and
   the buttons on (`ChatViewActions`) sit beside it under the chat's column. The stream's
   last frame (`store.grabPicture`, kept in `store.lastPicture`) flies into the
-  preview and stands in for it until the server's first still. Phones keep
-  their chat and get the bar with a small preview. The `wide` chat always has
-  the modern look with pictures, a full-width text box and a line where this
-  visit started (`store.joined`) and one in the accent where the tab was
+  preview and stands in for it until the server's first still. On
+  phones, upright or sideways, the chat is the whole screen: one bar
+  (`room/PhoneChatBar`: preview, what is on, who is here, listen, watch, More) in place of
+  the toolbar and the people, and `ChatPanel` with `wide` and `phone`
+  (`data-chat-phone`: rounded text box with a send button). The `wide` chat always has
+  the modern look with pictures, a full-width text box, a line where each
+  day starts, one where this visit started (`store.joined`) and one in the accent where the tab was
   last left for another tab or window, once someone else wrote meanwhile
   (`store.away`, from `useAwayLine`). The chat's join/leave lines
   (`useChatEvents`, in the room page) and draft (`store.chatDraft`) outlive
@@ -92,6 +95,8 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   in render.
 - **Server calls**: only through `api.ts`. `ApiError.message` is meant for
   users; show it as-is. Endpoints are documented in `docs/api.md`.
+- **Back** closes the window or menu on top instead of leaving the page
+  (`ui/backCloses`, a history entry per open one; `useDialogFocus` calls it).
 - **No `alert()`/`confirm()` for normal flow**: inline messages or the shared
   modal. A confirm step stays where CozyCast had one (deleting accounts,
   restarting).
@@ -119,7 +124,9 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   it; the stream starts below (`useCameraStrip`, `safe-area-inset-top`).
 - A phone's keyboard lies over the page; while it is open the room keeps to
   the visible part (`useScreenKeyboard`, from `visualViewport`), so that the
-  stream stays in sight. Writing in the chat hides the toolbar meanwhile.
+  stream stays in sight. Writing in the chat hides the toolbar meanwhile, and
+  swipes with nothing to scroll are held, or they would move the visible part
+  over the page and the text box out of it.
 - Portrait phones use one playback/chat toolbar row and a keyboard-accessible
   More menu for secondary actions. The stream follows the desktop aspect ratio,
   capped at 55% of the viewport; remote controls keep their own row. Touch message

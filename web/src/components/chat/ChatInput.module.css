@@ -2,9 +2,16 @@
 /* Chat view: across the whole width, roomier, as in a chat app. */
 [data-chat-wide] .chatbox { margin: 0 1em 1.25em; }
 [data-chat-wide] .wrapper { padding: 13px 16px; border-radius: 8px; }
+/* On a phone a rounded box, with the way to send in it. */
+[data-chat-phone] .chatbox { margin: var(--space-1) 10px 6px; }
+[data-chat-phone] .wrapper { padding: 14px 56px 14px 18px; border-radius: 23px; }
+.send, .send:hover:not(:disabled) { position: absolute; right: 5px; bottom: 5px; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; background: var(--color-orange); }
+/* As large as a finger. */
+.send::after { content: ''; position: absolute; inset: -6px; }
+.send img { width: 22px; height: 22px; }
 .uploader { position: relative; }
 .wrapper { background: var(--color-accent) var(--noise); border-radius: 5px; padding: 10px; cursor: text; }
-.textarea { display: block; color: var(--color-text); background: transparent; resize: none; width: 100%; height: 18px; border: 0; padding: 0; font: 15px/18px var(--font-sans); }
+.textarea { display: block; color: var(--color-text); background: transparent; resize: none; overscroll-behavior: contain; width: 100%; height: 18px; border: 0; padding: 0; font: 15px/18px var(--font-sans); }
 /* A phone held sideways with its keyboard open leaves about one line. */
 @media (max-height: 480px) and (orientation: landscape) { .chatbox { margin: 6px 10px 4px; } }
 /* iOS zooms the page in on a field whose text is smaller than 16px. */
@@ -12,6 +19,17 @@
 .textarea:focus { outline: none; }
 .wrapper:focus-within { outline: 1px solid var(--color-high-contrast); }
 .withUploads { padding-right: 76px; }
+[data-chat-wide] .withUploads { padding-right: 38px; }
+[data-chat-phone] .withUploads { padding-right: 0; }
+[data-chat-phone] .textarea { scrollbar-width: none; }
+/* Sideways, a browser's bars and the keyboard leave about 30px. */
+@media (max-height: 480px) and (orientation: landscape) {
+  [data-chat-phone] .chatbox:focus-within { margin: 0 10px; }
+  [data-chat-phone] .chatbox:focus-within > [role='status'] { display: none; }
+  [data-chat-phone] .wrapper:focus-within { padding-block: 6px; }
+  [data-chat-phone] .chatbox:focus-within .send { width: 28px; height: 28px; bottom: 1px; }
+  [data-chat-phone] .chatbox:focus-within [data-upload-controls] { height: 30px; }
+}
 .notice { font-size: 0.8em; margin-top: var(--space-2); color: var(--color-orange); }
 
 .textarea::placeholder { color: var(--color-text-muted); opacity: 1; }

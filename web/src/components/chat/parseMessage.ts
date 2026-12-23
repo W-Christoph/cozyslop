@@ -55,6 +55,11 @@ export function groupMessages(messages: readonly ChatMessage[]): ChatMessage[][]
   return groups
 }
 
+const date = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+export function messageDay(time: number): string {
+  return date.format(time)
+}
+
 const clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
 export function messageTime(time: number): string {
   return clock.format(time)

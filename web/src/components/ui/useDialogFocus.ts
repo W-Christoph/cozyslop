@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
+import { backCloses } from './backCloses'
 
 const openDialogs: string[] = []
 
@@ -47,9 +48,11 @@ export function useDialogFocus(id: string, onClose: () => void) {
       }
     }
     document.addEventListener('keydown', keydown)
+    const release = backCloses(() => close.current())
     return () => {
       openDialogs.splice(openDialogs.indexOf(id), 1)
       document.removeEventListener('keydown', keydown)
+      release()
       previous?.focus()
     }
   }, [])

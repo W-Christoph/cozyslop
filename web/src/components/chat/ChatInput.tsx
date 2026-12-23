@@ -8,7 +8,8 @@ import { MentionPopup } from './MentionPopup'
 import { useMentionSuggestions } from './useMentionSuggestions'
 import styles from './ChatInput.module.css'
 
-export function ChatInput({ inputRef, onEdit }: { inputRef: RefObject<HTMLTextAreaElement | null>; onEdit: (id: number) => void }) {
+// wide, phone: as in ChatPanel.
+export function ChatInput({ inputRef, onEdit, wide = false, phone = false }: { inputRef: RefObject<HTMLTextAreaElement | null>; onEdit: (id: number) => void; wide?: boolean; phone?: boolean }) {
   const store = useRoomStore()
   const text = store.chatDraft.value
   const setText = (value: string) => { store.chatDraft.value = value }
@@ -53,7 +54,7 @@ export function ChatInput({ inputRef, onEdit }: { inputRef: RefObject<HTMLTextAr
         onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); inputRef.current?.focus() } }}>
         {/* maxlength as an attribute: Preact clears the maxLength property to 0, which
             blocks typing once a visitor turns out to be logged in. */}
-        <textarea {...mentions.inputProps} aria-label="Chat message" placeholder={connected ? undefined : 'Reconnecting…'} ref={inputRef} value={text} rows={1} enterkeyhint="send" maxlength={anonymous ? 250 : undefined}
+        <textarea {...mentions.inputProps} aria-label="Chat message" placeholder={!connected ? 'Reconnecting…' : phone ? 'Message the room' : undefined} ref={inputRef} value={text} rows={1} enterkeyhint="send" maxlength={anonymous ? 250 : undefined}
           class={`${styles.textarea} ${!text && store.rights.value.image ? styles.withUploads : ''}`}
           onBlur={() => { stopTyping(); mentions.close() }}
           onInput={(e) => {
@@ -82,7 +83,11 @@ export function ChatInput({ inputRef, onEdit }: { inputRef: RefObject<HTMLTextAr
           }} />
       </div>
       <MentionPopup suggestions={mentions} />
-      {store.rights.value.image && <UploadControls visible={!text} receiveFile={fileReceiver} />}
+      {store.rights.value.image && <UploadControls visible={!text} screenshots={!wide} receiveFile={fileReceiver} />}
+      {/* Keeps the focus, and so the keyboard, in the text. */}
+      {phone && !!text && <button type="button" class={styles.send} aria-label="Send" disabled={!text.trim() || !connected} onMouseDown={(e) => e.preventDefault()} onClick={send}>
+        <img src="/svg/arrow-up.svg" alt="" />
+      </button>}
     </div>
     <TypingIndicator />
     {connected && notice && <div class={styles.notice} role="alert">{notice}</div>}

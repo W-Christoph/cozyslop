@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { preferences } from '../../app/state'
-import { StreamPreview } from './StreamPreview'
+import type { RoomStore } from '../../room/store'
 import { useRoomStore } from './RoomContext'
 import styles from './ChatViewBar.module.css'
 
@@ -34,12 +34,8 @@ export function ChatViewActions({ corner = false }: { corner?: boolean }) {
   return actions && <div class={styles.actions}>{actions}</div>
 }
 
-// The top of the chat view: why there is no picture and what is on the
-// desktop, with the ways on (ChatViewActions) unless the room page has them
-// in its corner.
-// preview: the still sits in the bar (phones, which have no column for it).
-export function ChatViewBar({ preview = false, actions = true }: { preview?: boolean; actions?: boolean }) {
-  const store = useRoomStore()
+// Why there is no picture, and what is on the desktop.
+export function chatViewText(store: RoomStore) {
   const offline = store.desktopOffline.value
   const paused = store.paused.value
   const soundOnly = preferences.value.audioOnly
@@ -47,6 +43,16 @@ export function ChatViewBar({ preview = false, actions = true }: { preview?: boo
   const heading = offline ? 'The room’s desktop is offline' : paused ? 'Stream paused' : soundOnly ? 'Sound only' : 'Listening'
   const detail = offline ? 'It comes back by itself. Chat still works.'
     : title || (soundOnly ? 'The picture is off in Settings › Room.' : paused ? 'No video or sound until you listen or watch.' : 'The sound plays; the picture is off.')
+  return { heading, detail }
+}
+
+// The top of the chat view on wide screens (phones: PhoneChatBar), with the
+// ways on (ChatViewActions) unless the room page has them in its corner.
+export function ChatViewBar({ actions = true }: { actions?: boolean }) {
+  const store = useRoomStore()
+  const offline = store.desktopOffline.value
+  const paused = store.paused.value
+  const { heading, detail } = chatViewText(store)
   return (
     <header class={styles.bar}>
       {offline ? <img class={styles.cat} src="/svg/loading-cozy.svg" alt="" />
@@ -55,7 +61,6 @@ export function ChatViewBar({ preview = false, actions = true }: { preview?: boo
         <strong class={styles.title}>{heading}</strong>
         <span class={styles.detail} title={detail}>{detail}</span>
       </div>
-      {preview && <div class={styles.preview}><StreamPreview /></div>}
       {actions && <ChatViewActions />}
     </header>
   )

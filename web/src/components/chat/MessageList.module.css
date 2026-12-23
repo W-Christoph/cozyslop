@@ -1,4 +1,4 @@
-.list { flex: 1; min-height: 0; padding: 0 10px; overflow-y: auto; overflow-x: hidden; word-break: break-word; position: relative; }
+.list { flex: 1; min-height: 0; padding: 0 10px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; word-break: break-word; position: relative; }
 /* Chat view: the whole width, rows from edge to edge, the newest messages
    just above the input as in a chat app. */
 [data-chat-wide] .list { display: flex; flex-direction: column; padding: 0; }
@@ -19,5 +19,9 @@
 .resume { display: none; }
 .badge:hover .badgeLabel { display: none; }
 .badge:hover .resume { display: inline; }
+/* On a phone a round button in the corner. */
+[data-chat-phone] .badge, [data-chat-phone] .badge:hover { flex-shrink: 0; align-self: flex-end; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 12px; border: 0; border-radius: 50%; background: var(--color-accent); box-shadow: 0 2px 8px var(--color-shadow); filter: none; }
+[data-chat-phone] .badge img { width: 24px; height: 24px; filter: var(--icon-invert); }
+.count { position: absolute; top: -5px; right: -3px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--color-orange); color: var(--color-on-orange); font-size: 12px; line-height: 20px; }
 [data-chat-style='modern'] .temporary, [data-chat-style='compact'] .temporary { background: transparent; box-shadow: none; color: var(--color-text-muted); }
 [data-chat-style='compact'] .temporary { margin-top: 0.3em; text-align: left; padding-left: 0; }

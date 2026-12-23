@@ -70,7 +70,7 @@ const server = await createServer({
     load(id) { if (id.startsWith('\0fixture:')) return mocks[id.slice(9)] },
   }],
 })
-let readableNameColor, cropKeyboard, useDialogFocus, Button, ButtonLink, Modal, Input, FormActions, AvatarChooser, ProfileEditor, SettingsDialog, profileChanged, userIdentity, ChatPanel, MessageGroup, MessageList, ChatPreview, MediaModal, RemoteScreen, AccountRow, NekoClient, KickedScreen, DesktopUploadStatus, PermissionRow, PermissionFields, PermissionTable, BanDate, Notice, blankPermission, config, App, useRoom, useScreenKeyboard, useCameraStrip, VideoArea
+let backCloses, readableNameColor, cropKeyboard, useDialogFocus, Button, ButtonLink, Modal, Input, FormActions, AvatarChooser, ProfileEditor, SettingsDialog, profileChanged, userIdentity, ChatPanel, MessageGroup, MessageList, ChatPreview, MediaModal, RemoteScreen, AccountRow, NekoClient, KickedScreen, DesktopUploadStatus, PermissionRow, PermissionFields, PermissionTable, BanDate, Notice, blankPermission, config, App, useRoom, useScreenKeyboard, useCameraStrip, VideoArea
 let ChatInput, MessageEditor
 let useDesktopPaste, PasteDialog, useMobileKeyboard, RoomSection, ResetPasswordPage, ResetLinkModal, LoginPage
 let AdminPage, RoomsTab, RoomModal, roomNameError, nekoUrlError, PairingRequests, PairingAnswer
@@ -91,6 +91,7 @@ try {
   ;({ MessageEditor } = await server.ssrLoadModule('/src/components/chat/MessageEditor.tsx'))
   ;({ readableNameColor } = await server.ssrLoadModule('/src/components/chat/nameColor.ts'))
   ;({ cropKeyboard } = await server.ssrLoadModule('/src/components/ui/cropKeyboard.ts'))
+  ;({ backCloses } = await server.ssrLoadModule('/src/components/ui/backCloses.ts'))
   ;({ useDialogFocus } = await server.ssrLoadModule('/src/components/ui/useDialogFocus.ts'))
   ;({ Button, ButtonLink } = await server.ssrLoadModule('/src/components/Button.tsx'))
   ;({ Modal } = await server.ssrLoadModule('/src/components/Modal.tsx'))
@@ -286,6 +287,78 @@ test('the room keeps to what is visible above a phone keyboard, not under a zoom
   assert.equal(change({}, {}), null, 'nothing is written in')
   assert.equal(change({ scale: 1.6 }, chat), null, 'zoomed in')
   assert.equal(change({ scale: 1, height: 733 }, chat), null, 'only the address bar')
+})
+
+test('a swipe with nothing to scroll does not move the page while writing in the chat', (t) => {
+  const f = fixture(t), view = new EventTarget(), doc = new EventTarget()
+  class Field { closest(selector) { return selector.includes('aside') ? this : null } }
+  Object.assign(view, { height: 456, offsetTop: 0, scale: 1 })
+  Object.assign(doc, { documentElement: { clientHeight: 768 }, activeElement: new Field() })
+  globals(t, { document: doc, window: { visualViewport: view }, HTMLTextAreaElement: Field, getComputedStyle: (el) => ({ overflowY: el.overflowY }) })
+  const root = { contains: () => true }, page = { current: root }
+  const render = () => { f.render(() => { useScreenKeyboard(page) }) }
+  const element = (values) => ({ overflowY: 'visible', scrollHeight: 10, clientHeight: 10, closest: () => null, parentElement: root, ...values })
+  const swipe = (target, touches = 1) => {
+    const event = new Event('touchmove', { cancelable: true })
+    Object.defineProperties(event, { target: { value: target }, touches: { value: Array(touches) } })
+    doc.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  const list = element({ overflowY: 'auto', scrollHeight: 900, clientHeight: 300 })
+  render()
+  assert.equal(swipe(element()), false, 'no keyboard')
+  view.dispatchEvent(new Event('resize')); render()
+  assert.equal(swipe(element()), true, 'the bar or the text box')
+  assert.equal(swipe(element({ parentElement: list })), false, 'a message in the list')
+  assert.equal(swipe(element({ overflowY: 'auto' })), true, 'a list too short to scroll')
+  assert.equal(swipe(element(), 2), false, 'zooming')
+  assert.equal(swipe(element({ closest: () => ({}) })), false, 'a window over the room')
+  view.height = 768; view.dispatchEvent(new Event('resize')); render()
+  assert.equal(swipe(element()), false, 'closed again')
+})
+
+test('Back closes the window on top, and closed windows take their history entries along', async (t) => {
+  const target = new EventTarget(), entries = [null]
+  let at = 0
+  const history = {
+    get state() { return entries[at] },
+    pushState(state) { entries.splice(++at, Infinity, state) },
+    go(by) { setTimeout(() => { at += by; target.dispatchEvent(new Event('popstate')) }) },
+  }
+  globals(t, { history, window: Object.assign(target, { setTimeout }) })
+  const later = () => new Promise((done) => setTimeout(done, 20))
+  const closed = []
+  const show = (name, refuse = false) => { const release = backCloses(() => { closed.push(name); if (!refuse) release() }); return release }
+  show('people'); show('picture'); await later()
+  assert.equal(at, 2)
+  history.go(-1); await later()
+  assert.deepEqual([closed, at], [['picture'], 1])
+  history.go(-1); await later()
+  assert.deepEqual([closed, at], [['picture', 'people'], 0])
+  let release = show('menu'); await later()
+  release(); release = show('settings'); await later()
+  assert.equal(at, 1, 'the next window keeps the entry')
+  release(); await later()
+  assert.deepEqual([closed.length, at], [2, 0], 'closed by its button')
+  history.go(1); await later()
+  assert.equal(at, 0, 'nothing to go forward to')
+  release = show('unsaved', true); await later()
+  history.go(-1); await later()
+  assert.deepEqual([closed.at(-1), at], ['unsaved', 1], 'one that stays open gets a new entry')
+  history.pushState(null); release(); await later()
+  assert.equal(at, 2, 'a link that closed the window keeps its page')
+})
+
+test('the chat view starts each day with a line, and only it', (t) => {
+  const f = fixture(t)
+  globals(t, { window: new EventTarget(), ResizeObserver: class { observe() {} disconnect() {} } })
+  const at = (day, minute) => new Date(2026, 0, day, 13, minute).getTime()
+  const chat = [at(1, 5), at(1, 6), at(2, 5)].map((time, i) => ({ id: i + 1, author: 'u:2', nickname: 'Bob', type: 'text', body: 'Hi', time }))
+  f.store = { chat: { value: chat }, joined: { value: null }, away: { value: null } }
+  f.preferences = { chatStyle: 'modern' }
+  const days = (wide) => nodes(f.render(MessageList, { lines: [], editing: null, wide })).filter((n) => n.props?.role === 'separator').map((n) => n.props.children.props.children)
+  assert.deepEqual(days(true), ['Thursday, January 1, 2026', 'Friday, January 2, 2026'])
+  assert.deepEqual(days(false), [])
 })
 
 test('the page covers the strip beside the camera only while it uses it', (t) => {

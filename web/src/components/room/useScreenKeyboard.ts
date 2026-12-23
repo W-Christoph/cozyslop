@@ -45,5 +45,22 @@ export function useScreenKeyboard(page: RefObject<HTMLElement | null>): ScreenKe
       document.removeEventListener('focusin', change)
     }
   }, [page])
+  // A swipe with nothing of its own to scroll would move the visible part over
+  // the page: the text box slides out of sight and jumps back once the room has
+  // followed. What does scroll keeps the swipe to itself (overscroll-behavior).
+  const chat = keyboard?.chat ?? false
+  useEffect(() => {
+    if (!chat) return
+    const hold = (e: TouchEvent) => {
+      if (e.touches.length > 1 || !e.cancelable) return
+      for (let el = e.target as Element | null; el && el !== page.current; el = el.parentElement) {
+        if (el.closest('[role="dialog"]')) return
+        if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return
+      }
+      e.preventDefault()
+    }
+    document.addEventListener('touchmove', hold, { passive: false })
+    return () => document.removeEventListener('touchmove', hold)
+  }, [chat, page])
   return keyboard
 }

@@ -3,20 +3,22 @@ import type { ChatMessage } from '../../room/protocol'
 import { preferences } from '../../app/state'
 import { useRoomStore } from '../room/RoomContext'
 import { MessageGroup } from './MessageGroup'
-import { groupMessages, messageTime } from './parseMessage'
+import { groupMessages, messageDay, messageTime } from './parseMessage'
 import type { TemporaryLine } from './useChatEvents'
 import styles from './MessageList.module.css'
 
-// The lines where this visit started and where the tab was last left
+// The lines at the start of a day, where this visit started and where the tab was last left
 // (chat view only).
 interface JoinedLine { joined: number } // time
 interface AwayLine { away: number } // time
+interface DayLine { day: number } // time of its first message
 
 // wide: the chat view's look (see ChatPanel), with a line where this visit
 // started and one where the tab was last left (store.away).
-export function MessageList({ lines, wide = false, editing, onEdit, onEndEdit, onMedia }: {
+export function MessageList({ lines, wide = false, phone = false, editing, onEdit, onEndEdit, onMedia }: {
   lines: readonly TemporaryLine[]
   wide?: boolean
+  phone?: boolean // a round button leads back to the newest
   editing: number | null
   onEdit: (id: number) => void
   onEndEdit: () => void
@@ -59,7 +61,7 @@ export function MessageList({ lines, wide = false, editing, onEdit, onEndEdit, o
   const temporary = showLeaveJoinMsg ? lines : []
   const anchored = new Map<number | null, TemporaryLine[]>()
   for (const line of temporary) anchored.set(line.after, [...(anchored.get(line.after) ?? []), line])
-  const entries: (ChatMessage[] | TemporaryLine | JoinedLine | AwayLine)[] = []
+  const entries: (ChatMessage[] | TemporaryLine | JoinedLine | AwayLine | DayLine)[] = []
   const joined = wide ? store.joined.value : null
   const away = wide ? store.away.value : null
   let run: ChatMessage[] = []
@@ -70,7 +72,13 @@ export function MessageList({ lines, wide = false, editing, onEdit, onEndEdit, o
   entries.push(...(anchored.get(null) ?? []))
   if (joined && joined.after === null) entries.push({ joined: joined.time })
   if (away && away.after === null) entries.push({ away: away.time })
+  let day = ''
   for (const message of chat) {
+    if (wide && messageDay(message.time) !== day) {
+      day = messageDay(message.time)
+      flush()
+      entries.push({ day: message.time })
+    }
     run.push(message)
     const after = anchored.get(message.id)
     if (after?.length) { flush(); entries.push(...after) }
@@ -94,12 +102,14 @@ export function MessageList({ lines, wide = false, editing, onEdit, onEndEdit, o
     <div ref={content} class={styles.content}>
       {entries.map((entry) => Array.isArray(entry)
         ? <MessageGroup key={`message:${entry[0].id}`} messages={entry} wide={wide} editing={editing} onEdit={onEdit} onEndEdit={onEndEdit} onMedia={onMedia} onLoad={scrollToBottom} />
+        : 'day' in entry ? <div class={styles.joined} key={`day:${messageDay(entry.day)}`} role="separator"><span>{messageDay(entry.day)}</span></div>
         : 'joined' in entry ? <div class={styles.joined} key="joined" role="separator"><span>You joined · {messageTime(entry.joined)}</span></div>
         : 'away' in entry ? <div class={`${styles.joined} ${styles.away}`} key="away" role="separator"><span>You tabbed out · {messageTime(entry.away)}</span></div>
         : <div data-chat-bubble class={styles.temporary} key={`temporary:${entry.id}`} title={messageTime(entry.time)}><div class={styles.hoverTime}>{messageTime(entry.time)}</div><span>{entry.body}</span></div>)}
     </div>
     {history && <button type="button" class={styles.badge} onClick={jump} aria-label={unread ? `${unread} new messages. Jump to bottom` : 'Jump to bottom'}>
-      <span class={styles.badgeLabel}>{unread ? `${unread} new messages` : 'Scroll Stopped'}</span><span class={styles.resume}>Jump to bottom</span>
+      {phone ? <><img src="/svg/arrow-down.svg" alt="" />{unread > 0 && <span class={styles.count}>{unread > 99 ? '99+' : unread}</span>}</>
+        : <><span class={styles.badgeLabel}>{unread ? `${unread} new messages` : wide ? 'Jump to newest' : 'Scroll Stopped'}</span><span class={styles.resume}>Jump to bottom</span></>}
     </button>}
   </div>
 }

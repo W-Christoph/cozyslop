@@ -28,6 +28,9 @@
 .stage.chatClosed { --side: 0px; }
 .stage .videoWrapper { display: contents; }
 .stage .toolbar { grid-area: bar; min-width: 0; -webkit-user-select: none; user-select: none; }
+/* The chat view on a phone, upright or sideways: a bar, and the chat. */
+.phoneChat { flex-direction: column; }
+.phoneChat .videoWrapper { flex: none; }
 @media (max-width: 780px) and (orientation: portrait) {
   .page { flex-direction: column; height: 100dvh; }
   .videoWrapper { flex: none; }
@@ -45,6 +48,7 @@
 .keyboard:not(.writing) [data-chat-input] { display: none; }
 @media (max-height: 480px) and (orientation: landscape) {
   .keyboard .toolbar { display: none; }
+  .phoneChat.writing header { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -6,10 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"reflect"
 	"slices"
@@ -144,15 +142,16 @@ type Room struct {
 
 // member is one person in the room, with all their tabs.
 type member struct {
-	key      string
-	user     *store.User // nil for anonymous
-	anonID   string
-	perm     store.Permission
-	grant    *rights.Grant // from a temporary access invite
-	given    rights.Grant  // by an admin to an anonymous person; gone when they leave
-	rights   rights.Rights
-	joinedAt int64 // unix ms
-	clients  map[string]*Client
+	key       string
+	user      *store.User // nil for anonymous
+	anonID    string
+	anonColor string // name colour while they are here; "" with an account
+	perm      store.Permission
+	grant     *rights.Grant // from a temporary access invite
+	given     rights.Grant  // by an admin to an anonymous person; gone when they leave
+	rights    rights.Rights
+	joinedAt  int64 // unix ms
+	clients   map[string]*Client
 }
 
 // Client is one browser tab.
@@ -699,6 +698,9 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error)
 		r.removeClientLocked(c)
 		r.mu.Unlock()
 		return nil, err
+	}
+	if isNew && m.user == nil {
+		m.anonColor = r.anonColorLocked(m, history)
 	}
 	c.send(welcomeMsg{
 		Type:     "welcome",
@@ -1365,7 +1367,7 @@ func (r *Room) userLocked(m *member) User {
 		u.Username, u.Nickname, u.NameColor, u.AvatarURL = m.user.Username, m.user.Nickname, m.user.NameColor, avatarURL(m.user)
 		u.WatchlogOff = m.user.WatchlogOff
 	} else {
-		u.Nickname, u.NameColor, u.AvatarURL = "Anonymous", anonColor(m.anonID), "/png/default_avatar_on_alpha.png"
+		u.Nickname, u.NameColor, u.AvatarURL = "Anonymous", m.anonColor, "/png/default_avatar_on_alpha.png"
 	}
 	return u
 }
@@ -1375,36 +1377,6 @@ func avatarURL(u *store.User) string {
 		return "/png/default_avatar.png"
 	}
 	return "/media/avatars/" + u.Avatar
-}
-
-// anonColor gives each anonymous browser a stable, readable name colour.
-func anonColor(anonID string) string {
-	h := fnv.New32a()
-	h.Write([]byte(anonID))
-	return hslHex(float64(h.Sum32()%360), 0.65, 0.65)
-}
-
-func hslHex(hue, sat, light float64) string {
-	c := (1 - math.Abs(2*light-1)) * sat
-	x := c * (1 - math.Abs(math.Mod(hue/60, 2)-1))
-	m := light - c/2
-	var rf, gf, bf float64
-	switch {
-	case hue < 60:
-		rf, gf, bf = c, x, 0
-	case hue < 120:
-		rf, gf, bf = x, c, 0
-	case hue < 180:
-		rf, gf, bf = 0, c, x
-	case hue < 240:
-		rf, gf, bf = 0, x, c
-	case hue < 300:
-		rf, gf, bf = x, 0, c
-	default:
-		rf, gf, bf = c, 0, x
-	}
-	to := func(v float64) int { return int((v+m)*255 + 0.5) }
-	return fmt.Sprintf("#%02x%02x%02x", to(rf), to(gf), to(bf))
 }
 
 func mergeGrant(a, b *rights.Grant) *rights.Grant {

@@ -13,7 +13,7 @@ const message = (id: number, body: string, author = 'u:1', nickname = 'Me', name
 })
 const mika = [message(1, 'are we starting the next one?', 'u:2', 'Mika', '#fc7')]
 const mine = [message(2, 'yes, after this one'), message(3, 'getting snacks first')]
-const room = fakeRoom({ selfKey: 'u:1', self: { key: 'u:1', anonymous: false }, users: new Map(), rights: { admin: false } })
+const room = fakeRoom({ selfKey: 'u:1', self: { key: 'u:1', anonymous: false }, users: new Map(), rights: { admin: false }, server: 'connected', chatEdit: null })
 
 // The chat with my first message, or my second, being edited.
 function Chat({ editing, style = 'classic', scale = 100, wide = false }: { editing: number; style?: string; scale?: number; wide?: boolean }) {
@@ -21,7 +21,7 @@ function Chat({ editing, style = 'classic', scale = 100, wide = false }: { editi
     <RoomContext.Provider value={room}>
       <div class={styles.chat} data-chat-style={wide ? 'modern' : style} data-chat-wide={wide || undefined} style={{ fontSize: `${scale}%`, padding: wide ? 0 : '0 10px' }}>
         {[mika, mine].map((messages) => (
-          <MessageGroup key={messages[0].id} messages={messages} wide={wide} editing={editing} onEdit={() => {}} onEndEdit={() => {}} onMedia={() => {}} onLoad={() => {}} />
+          <MessageGroup key={messages[0].id} messages={messages} look={{ avatars: wide, manualLoadMedia: false, mediaHeight: 0, surface: '' }} editing={editing} onEdit={() => {}} onMedia={() => {}} onLoad={() => {}} />
         ))}
       </div>
     </RoomContext.Provider>

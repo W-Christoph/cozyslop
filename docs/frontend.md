@@ -71,13 +71,16 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   appears above the textarea, inside the fullscreen element when present.
 - **Chat view**: with no picture to show (paused, or sound only) and
   `preferences.chatViewOnPause`, or while the desktop is offline, chat takes
-  the stream's place. On wide screens `room/ChatStage` (`ChatViewBar` and a
-  `ChatPanel` with `wide`) fills the video slot and the chat's column, and
+  the stream's place. The chat is one element for all of this
+  (`room/Sidebar`: beside the stream, over it in fullscreen, or in its
+  place), so that what is written, read or edited stays when it moves; do not
+  mount a second one. On wide screens it fills the video slot and its own
+  column under `ChatViewBar`, with `ChatPanel` as `wide`, and
   `room/PeoplePanel` (preview, people by watching, listening, sound off,
   paused, away) comes in on its left; the room page becomes a grid so that
   the toolbar keeps its place sideways (the user strip under it goes), and
   the buttons on (`ChatViewActions`) sit beside it under the chat's column. The stream's
-  last frame (`store.grabPicture`, kept in `store.lastPicture`) flies into the
+  last frame (`store.screen.grabPicture`, kept in `store.lastPicture`) flies into the
   preview and stands in for it until the server's first still. On
   phones, upright or sideways, the chat is the whole screen: one bar
   (`room/PhoneChatBar`: preview, what is on, who is here, listen, watch, More) in place of
@@ -86,11 +89,21 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   the modern look with pictures, a full-width text box, a line where each
   day starts, one where this visit started (`store.joined`) and one in the accent where the tab was
   last left for another tab or window, once someone else wrote meanwhile
-  (`store.away`, from `useAwayLine`). The chat's join/leave lines
-  (`useChatEvents`, in the room page) and draft (`store.chatDraft`) outlive
-  the move. Playback: `store.listen()` is sound only for now (`listening`),
+  (`store.away`, from `useAwayLine`).
+- **Playback**: `store.listen()` is sound only for now (`listening`),
   `watch()` the stream as `preferences.audioOnly` has it, `togglePlayback()`
-  (button, shortcut) never resumes into listening.
+  (button, shortcut) never resumes into listening. `store.blocked` is set
+  while the browser refuses to play sound until someone clicks: such a tab
+  counts as sound off, and every view offers `store.screen.play()`.
+- **Room events**: the store emits `welcome`, `message`, `joined` and `left`
+  (`store.on`), for what happens once: sounds, join and leave lines, unread
+  counts, scrolling. Do not work out what is new by comparing `store.chat`.
+- **What went wrong in a room** is said where it was asked for. `store.error`
+  is only why there is no stream. A refusal goes to whoever sent the message
+  with a `ref` (an edit keeps its text in `store.chatEdit`, a restart, a
+  file); one without shows for five seconds under the chat (`store.notice`).
+  What belongs to no window (network, upload to the desktop, fullscreen)
+  sits in the room page's `notices`, over the stream or the chat view.
 - **State**: app-wide state from `app/state.ts`; room state and actions from
   the `RoomStore` (pass the store down as a prop or via a context created in
   the room page). Local UI state with hooks. Signals are read with `.value`

@@ -12,8 +12,6 @@ export function useRoomPresence() {
   useEffect(() => {
     const favicon = unreadFavicon()
     let unread = 0
-    let previous: readonly number[] = []
-    let initialized = false
     let active = true
     let awayTimer: number | undefined
     const visibility = () => {
@@ -42,7 +40,7 @@ export function useRoomPresence() {
     const stopMuted = effect(() => {
       const { muted, volume, shareMuted } = preferences.value
       const paused = shareMuted && store.paused.value
-      const listeningOff = shareMuted && (paused || muted || volume === 0)
+      const listeningOff = shareMuted && (paused || muted || volume === 0 || store.blocked.value)
       // The sound without the picture: Sound only, or Listen in the chat view.
       const listening = shareMuted && !listeningOff && !store.paused.value && store.audioOnly.value
       if (store.server.value !== 'connected' || !store.selfKey.value) { sentMuted = null; return }
@@ -59,28 +57,21 @@ export function useRoomPresence() {
     let sentWatching: boolean | null = null
     const stopWatching = effect(() => {
       const { muted, volume } = preferences.value
-      const watching = !muted && volume > 0 && store.video.value === 'connected' && !store.paused.value && !store.audioOnly.value
+      const watching = !muted && volume > 0 && store.video.value === 'connected' && !store.paused.value && !store.audioOnly.value && !store.blocked.value
       if (store.server.value !== 'connected' || !store.selfKey.value) { sentWatching = null; return }
       if (watching !== sentWatching) { sentWatching = watching; store.setWatching(watching) }
     })
-    const stopChat = effect(() => {
-      const messages = store.chat.value
-      const self = store.selfKey.value
-      const connected = store.server.value === 'connected'
-      if (!connected || !self) { initialized = false; return }
-      const ids = messages.map((message) => message.id)
-      // Only appends count. A replaced welcome/history snapshot is a baseline;
-      // edits and deletions never create unread messages.
-      const appended = initialized && ids.length > previous.length && previous.every((id, i) => ids[i] === id)
-      if (document.hidden && appended) {
-        unread += messages.slice(previous.length).filter((message) => message.author !== self).length
-        favicon.setCount(unread)
-      }
-      initialized = true
-      previous = ids
-    })
+    const count = (missed: number) => {
+      if (!document.hidden || !missed) return
+      unread += missed
+      favicon.setCount(unread)
+    }
+    const stopChat = [
+      store.on('message', (message) => { if (message.author !== store.selfKey.peek()) count(1) }),
+      store.on('welcome', count),
+    ]
     return () => {
-      stopTitle(); stopActivity(); stopMuted(); stopWatching(); stopChat()
+      stopTitle(); stopActivity(); stopMuted(); stopWatching(); stopChat.forEach((stop) => stop())
       document.removeEventListener('visibilitychange', visibility)
       window.clearTimeout(awayTimer)
       favicon.dispose()

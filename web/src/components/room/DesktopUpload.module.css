@@ -1,9 +1,4 @@
 .status {
-  position: absolute;
-  top: var(--space-2);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 5;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -13,6 +8,7 @@
   color: var(--color-text);
   box-shadow: 0 0 6px var(--color-shadow);
   font-size: 0.9em;
+  pointer-events: auto;
 }
 
 .error {

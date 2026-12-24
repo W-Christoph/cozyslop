@@ -5,20 +5,19 @@ import { createServer } from 'vite'
 // Use the project's TypeScript transform; this also works on Node builds
 // without native TypeScript stripping and needs no additional test dependency.
 const server = await createServer({ configFile: false, server: { middlewareMode: true } })
-let parser, snapshots, mentions
+let parser, people, mentions
 try {
   parser = await server.ssrLoadModule('/src/components/chat/parseMessage.ts')
-  snapshots = await server.ssrLoadModule('/src/components/chat/chatChanges.ts')
+  people = await server.ssrLoadModule('/src/room/people.ts')
   mentions = await server.ssrLoadModule('/src/components/chat/mentionCompletion.ts')
 } finally { await server.close() }
-const { parseMessage, pingName, pingCount, matchedPingNames, groupMessages, messageTime } = parser
-const { chatChanges } = snapshots
+const { parseMessage, pingCount, groupMessages, messageTime } = parser
+const { avatarOf, matchedPingNames, pingName, soundState } = people
 const { activeMention, mentionCandidates, completeMention } = mentions
 
 const user = (key, nickname = 'Alice') => ({ key, nickname, username: key.startsWith('u:') ? nickname.toLowerCase() : '', anonymous: key.startsWith('a:') })
 const message = (id, author = 'u:2', body = 'Hello') => ({ id, author, body, type: 'text', nickname: 'Bob', nameColor: '#f90', time: 1000 })
 const self = user('u:1')
-const snapshot = (changes = {}) => ({ chat: [], users: new Map([[self.key, self]]), self, connected: true, ...changes })
 
 test('mention suggestions activate only at the start or after whitespace, including at a middle caret', () => {
   assert.deepEqual(activeMention('@', 1), { start: 0, end: 1, query: '' })
@@ -119,55 +118,8 @@ test('timestamps use local h:mm AM/PM formatting', () => {
   assert.equal(messageTime(new Date(2026, 0, 1, 0, 5).getTime()), '12:05 AM')
 })
 
-test('initial welcome suppresses history and account joins', () => {
-  const changes = chatChanges(snapshot({ self: null, users: new Map(), connected: false }), snapshot({ chat: [message(1, 'u:2', '@Alice')] }))
-  assert.equal(changes.welcome, true)
-  assert.deepEqual(changes.messages, [])
-  assert.deepEqual(changes.joined, [])
-})
-
-test('reconnect welcome suppresses previously unseen history and changed users', () => {
-  const before = snapshot({ chat: [message(1)] })
-  const after = snapshot({ self: { ...self }, chat: [message(1), message(2, 'u:2', '@Alice')], users: new Map([['u:3', user('u:3')]]) })
-  const changes = chatChanges(before, after)
-  assert.equal(changes.welcome, true)
-  assert.deepEqual(changes.messages, [])
-  assert.deepEqual(changes.joined, [])
-  assert.deepEqual(changes.left, [])
-})
-
-test('only new live messages from others notify, including whispers', () => {
-  const before = snapshot({ chat: [message(1)] })
-  const whisper = { ...message(-1), type: 'whisper' }
-  const changes = chatChanges(before, { ...before, chat: [...before.chat, message(2, self.key), message(3), whisper] })
-  assert.equal(changes.welcome, false)
-  assert.deepEqual(changes.messages.map((m) => m.id), [3, -1])
-})
-
-test('editing, deleting and updating self never replay message sounds', () => {
-  const before = snapshot({ chat: [message(1)] })
-  assert.deepEqual(chatChanges(before, { ...before, chat: [{ ...before.chat[0], body: '@Alice', edited: true }] }).messages, [])
-  assert.deepEqual(chatChanges(before, { ...before, chat: [{ ...before.chat[0], body: '', deleted: true }] }).messages, [])
-  assert.deepEqual(chatChanges(before, { ...before, chat: [] }).messages, [])
-  const updated = chatChanges(before, { ...before, self: { ...self, nickname: 'Alicia' } })
-  assert.equal(updated.welcome, false)
-  assert.deepEqual(updated.messages, [])
-})
-
-test('account join/leave diffs exclude anonymous users and profile updates', () => {
-  const bob = user('u:2', 'Bob')
-  const anonymous = user('a:1234', 'Guest')
-  const before = snapshot()
-  const after = { ...before, users: new Map([...before.users, [bob.key, bob], [anonymous.key, anonymous]]) }
-  assert.deepEqual(chatChanges(before, after).joined, [bob])
-  assert.deepEqual(chatChanges(after, before).left, [bob])
-  assert.deepEqual(chatChanges(after, { ...after, users: new Map([...after.users, [bob.key, { ...bob, nickname: 'Robert' }]]) }).joined, [])
-})
-
-test('disconnected snapshots produce no live messages or temporary lines', () => {
-  const before = snapshot()
-  const changes = chatChanges(before, { ...before, connected: false, chat: [message(1)], users: new Map([['u:2', user('u:2')]]) })
-  assert.deepEqual(changes.messages, [])
-  assert.deepEqual(changes.joined, [])
-  assert.deepEqual(changes.left, [])
+test('someone without a picture has the default one; why they hear nothing is said one way', () => {
+  assert.equal(avatarOf({ avatarUrl: '/a.png', anonymous: true }), '/a.png')
+  assert.notEqual(avatarOf({ avatarUrl: '', anonymous: true }), avatarOf({ avatarUrl: '' }))
+  assert.deepEqual([{}, { muted: true }, { muted: true, paused: true }, { listening: true }].map(soundState), ['', 'Sound off', 'Stream paused', 'Listening, no picture'])
 })

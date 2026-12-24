@@ -1,12 +1,11 @@
 import { useState } from 'preact/hooks'
-import { preferences } from '../../app/state'
 import type { RoomWindow } from '../../pages/RoomPage'
 import { Modal } from '../Modal'
 import { chatViewText, ChatViewActions } from './ChatViewBar'
 import { MoreMenu } from './MoreMenu'
 import { PeopleList } from './PeopleList'
 import { useRoomStore } from './RoomContext'
-import { StreamPreview } from './StreamPreview'
+import { hasPreview, StreamPreview } from './StreamPreview'
 import { UserAvatar } from './UserAvatar'
 import styles from './PhoneChatBar.module.css'
 
@@ -30,12 +29,11 @@ export function PhoneChatBar({ watchlog, onPersonalSettings, onWindow }: {
   const [people, setPeople] = useState(false)
   const offline = store.desktopOffline.value
   const { heading, detail } = chatViewText(store)
-  const state = offline ? 'Chat works' : store.paused.value ? 'Paused' : 'Listening'
+  const state = offline ? 'Chat works' : store.paused.value ? 'Paused' : store.blocked.value ? 'No sound yet' : 'Listening'
   const users = [...store.users.value.values()]
-  const preview = !offline && preferences.value.streamPreview > 0
   return (
     <header class={styles.bar}>
-      {offline ? <img class={styles.cat} src="/svg/loading-cozy.svg" alt="" /> : preview && <div class={styles.preview}><StreamPreview /></div>}
+      {offline ? <img class={styles.cat} src="/svg/loading-cozy.svg" alt="" /> : hasPreview(store) && <div class={styles.preview}><StreamPreview /></div>}
       <div class={styles.text}>
         <strong class={styles.title}>{offline ? 'Desktop offline' : shortTitle(store.windowTitle.value) || heading}</strong>
         <button type="button" class={styles.people} aria-haspopup="dialog" aria-label={`${state}, ${users.length} here: show who`} onClick={() => setPeople(true)}>
@@ -46,7 +44,7 @@ export function PhoneChatBar({ watchlog, onPersonalSettings, onWindow }: {
       <ChatViewActions />
       <MoreMenu always watchlog={watchlog} onPersonalSettings={onPersonalSettings} onWindow={onWindow} />
       {people && <Modal title="In the room" size="sm" sheet onClose={() => setPeople(false)}>
-        <p class={styles.detail}>{offline ? `${heading}. ${detail}` : `On the desktop: ${detail}`}</p>
+        <p class={styles.detail}>{offline || store.blocked.value ? `${heading}. ${detail}` : `On the desktop: ${detail}`}</p>
         <PeopleList />
       </Modal>}
     </header>

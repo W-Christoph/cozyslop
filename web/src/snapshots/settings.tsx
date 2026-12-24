@@ -6,6 +6,7 @@ import { NetworkNotice } from '../components/room/NetworkNotice'
 import { RoomContext } from '../components/room/RoomContext'
 import { SettingsDialog } from '../components/settings/SettingsDialog'
 import { settingsPages } from '../components/settings/settingsIndex'
+import page from '../pages/RoomPage.module.css'
 import type { NetworkNotice as Notice, StreamNetwork } from '../room/network'
 import type { RoomStore } from '../room/store'
 import { Variants, type Scene } from './scene'
@@ -39,7 +40,7 @@ function Settings({ page, query }: { page: SettingsSection; query?: string }) {
 
 const Stream = ({ notice, children }: { notice: Notice; children?: ComponentChildren }) => (
   <RoomContext.Provider value={room(notice)}>
-    <div style={{ position: 'relative', height: '150px', background: 'var(--color-border)' }}><NetworkNotice />{children}</div>
+    <div style={{ position: 'relative', height: '150px', background: 'var(--color-border)' }}><div class={page.notices}><NetworkNotice /></div>{children}</div>
   </RoomContext.Provider>
 )
 const notices: [string, Notice][] = [
@@ -57,6 +58,6 @@ export const settingsScenes: Scene[] = [
   })),
   { name: 'network-notices', about: 'What the room says when it changes the connection.', width: 900, surface: 'room',
     render: () => <Variants columns={1} items={notices.map(([label, notice]) => [label, <Stream notice={notice} />])} /> },
-  { name: 'network-notices-phone', about: 'The same on a phone.', width: 390, surface: 'room',
+  { name: 'network-notices-phone', about: 'The same on a phone.', width: 390, surface: 'room', window: { height: 980 },
     render: () => <Variants columns={1} items={notices.map(([label, notice]) => [label, <Stream notice={notice} />])} /> },
 ]

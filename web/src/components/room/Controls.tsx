@@ -1,10 +1,11 @@
-import { preferences, updatePreferences } from '../../app/state'
+import { preferences } from '../../app/state'
 import { shortcutKeys } from './shortcuts'
 import { RoomTooltip } from './RoomTooltip'
 import { MoreMenu } from './MoreMenu'
 import { IconButton } from './IconButton'
 import { coverShown } from './SubtitleCover'
 import { useRoomStore } from './RoomContext'
+import { isMuted, setVolume, toggleMuted } from './volume'
 import type { RoomWindow } from '../../pages/RoomPage'
 import styles from './Controls.module.css'
 
@@ -34,7 +35,8 @@ export function Controls({ fullscreen, onStream, userlistHidden, chatOpen, chatV
   const remoteLabel = host ? 'Drop remote' : holder ? 'Take remote' : 'Remote'
   const remoteTooltip = !store.rights.value.remote ? 'You are not allowed to use the remote'
     : ownershipLocked ? `${holderName} owns the remote` : remoteLabel
-  const { muted, volume } = preferences.value
+  const muted = isMuted()
+  const volume = muted ? 0 : preferences.value.volume
   const playing = !store.paused.value && !store.listening.value
   const upload = store.desktopUpload.value
   const uploading = upload.state === 'uploading'
@@ -56,21 +58,22 @@ export function Controls({ fullscreen, onStream, userlistHidden, chatOpen, chatV
         {host && <IconButton class={`${styles.desktopAction} ${styles.dropCenter}`} icon="crosshair" label="Drop and center Remote" onClick={() => store.dropRemote(true)} />}
         <RoomTooltip label={remoteTooltip}><span class={styles.remote}>
           <IconButton icon="remoteAlpha" label={remoteLabel} tooltip={false} active={host} disabled={!host && disabled}
-            onClick={() => host ? store.dropRemote() : store.takeRemote()} />
+            onClick={(e) => {
+              if (host) { store.dropRemote(); return }
+              store.takeRemote()
+              // Typing goes to the desktop from here on. Pressed with a key
+              // (no click count), the button keeps the focus.
+              if (e.detail > 0) store.screen?.focus()
+            }} />
         </span></RoomTooltip>
         {/* Listening counts as not playing: play brings the picture back. */}
         <IconButton shortcut="playback" icon={playing ? 'pause_button' : 'play_button'} label={playing ? 'Pause' : 'Play'}
           active={!playing} onClick={() => store.togglePlayback()} />
         <IconButton shortcut="fullscreen" icon="fullscreen_button" label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} active={fullscreen} onClick={onFullscreen} />
-        <IconButton shortcut="mute" icon={muted || volume === 0 ? 'sound-mute' : 'sound-max'} label={muted ? 'Unmute' : 'Mute'} active={muted}
-          onClick={() => updatePreferences({ muted: !muted })} />
-        <input aria-label="Volume" aria-keyshortcuts={preferences.value.shortcuts ? [...shortcutKeys('volumeUp'), ...shortcutKeys('volumeDown')].join(' ') : undefined} class={styles.volume} type="range" min="0" max="100" value={muted ? 0 : volume} style={{ '--fill': `${muted ? 0 : volume}%` }}
-          onInput={(e) => {
-            // Down to zero mutes and keeps the volume to come back to; moving
-            // the slider up again unmutes.
-            const value = Number(e.currentTarget.value)
-            updatePreferences(value === 0 ? { muted: true } : { volume: value, muted: false })
-          }} />
+        <IconButton shortcut="mute" icon={muted ? 'sound-mute' : 'sound-max'} label={muted ? 'Unmute' : 'Mute'} active={muted}
+          onClick={toggleMuted} />
+        <input aria-label="Volume" aria-keyshortcuts={preferences.value.shortcuts ? [...shortcutKeys('volumeUp'), ...shortcutKeys('volumeDown')].join(' ') : undefined} class={styles.volume} type="range" min="0" max="100" value={volume} style={{ '--fill': `${volume}%` }}
+          onInput={(e) => setVolume(Number(e.currentTarget.value))} />
       </div>
       {!(onStream && host) && <div class={`${styles.group} ${styles.right}`}>
         <IconButton class={`${styles.quiet} ${styles.sideOnly}`} icon="settings" label="Personal settings" onClick={onPersonalSettings} />

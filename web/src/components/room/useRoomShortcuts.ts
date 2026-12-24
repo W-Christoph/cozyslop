@@ -1,7 +1,8 @@
 import { useEffect } from 'preact/hooks'
-import { preferences, settingsOpen, updatePreferences } from '../../app/state'
+import { preferences, settingsOpen } from '../../app/state'
 import { useRoomStore } from './RoomContext'
 import { matchRoomShortcut } from './shortcuts'
+import { isMuted, setVolume, toggleMuted } from './volume'
 
 export function useRoomShortcuts({ windowOpen, onFullscreen, onChat, onMessage, onUsers }: {
   windowOpen: boolean
@@ -26,13 +27,13 @@ export function useRoomShortcuts({ windowOpen, onFullscreen, onChat, onMessage, 
       })
       if (!action) return
       event.preventDefault()
-      const { muted, volume } = preferences.value
+      const { volume } = preferences.value
       switch (action) {
         case 'fullscreen': onFullscreen(); break
-        case 'mute': updatePreferences({ muted: !muted }); break
+        case 'mute': toggleMuted(); break
         case 'playback': store.togglePlayback(); break
-        case 'volumeUp': updatePreferences({ volume: Math.min(100, volume + 5), muted: false }); break
-        case 'volumeDown': updatePreferences({ volume: Math.max(0, volume - 5) }); break
+        case 'volumeUp': setVolume(volume + 5); break
+        case 'volumeDown': if (!isMuted()) setVolume(volume - 5); break
         case 'chat': onChat(); break
         case 'message': onMessage(); break
         case 'users': onUsers(); break

@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { avatarOf, soundState } from '../../room/people'
 import type { User } from '../../room/protocol'
 import { preferences } from '../../app/state'
 import { useRoomStore } from './RoomContext'
@@ -12,7 +13,8 @@ export function UserAvatar({ user, small = false }: { user: User; small?: boolea
   const store = useRoomStore()
   const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
-  const avatarUrl = user.avatarUrl || (user.anonymous ? '/png/default_avatar_on_alpha.png' : '/png/default_avatar.png')
+  const avatarUrl = avatarOf(user)
+  const sound = preferences.value.showMuted && soundState(user)
   const reveal = !preferences.value.manualLoadMedia || loadedUrl === avatarUrl
   const remote = store.remoteHolder.value === user.key
   const picture = reveal && failedUrl !== avatarUrl
@@ -26,10 +28,7 @@ export function UserAvatar({ user, small = false }: { user: User; small?: boolea
         aria-label={`Load profile picture for ${user.nickname}`} onClick={() => setLoadedUrl(avatarUrl)}>{content}</button>
         : <div class={`${styles.avatar} ${user.active ? '' : styles.away}`} style={user.anonymous ? { backgroundColor: user.nameColor } : undefined}>{content}</div>}
       {remote && <><span class={styles.ring} /><span class={styles.remote} title="Remote holder"><img src="/svg/remoteAlpha.svg" alt="Remote holder" /></span></>}
-      {preferences.value.showMuted && (user.muted ? (user.paused
-        ? <span key="paused" class={styles.muted} title="Stream paused"><img src="/svg/paused.svg" alt="Stream paused" /></span>
-        : <span key="muted" class={styles.muted} title="Muted"><img src="/svg/headphone-slash.svg" alt="Muted" /></span>)
-        : user.listening && <span key="listening" class={styles.muted} title="Listening, no picture"><img src="/svg/music-note.svg" alt="Listening, no picture" /></span>)}
+      {sound && <span key={sound} class={styles.muted} title={sound}><img src={`/svg/${!user.muted ? 'music-note' : user.paused ? 'paused' : 'headphone-slash'}.svg`} alt={sound} /></span>}
     </div>
   )
 }

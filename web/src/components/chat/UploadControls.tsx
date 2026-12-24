@@ -38,7 +38,7 @@ export function UploadControls({ visible, screenshots = true, receiveFile }: {
     if (capturing.current) return
     setError('')
     // The room's stream video is the first video in the room page, before
-    // the sidebar; inline chat previews have no srcObject.
+    // the chat; inline chat previews have no srcObject.
     const video = [...(controls.current?.closest('aside')?.parentElement?.querySelectorAll('video') ?? [])]
       .find((element) => element.srcObject !== null)
     if (!video || !video.videoWidth || !video.videoHeight || video.readyState < 2) {
@@ -78,6 +78,6 @@ export function UploadControls({ visible, screenshots = true, receiveFile }: {
     {file && <ConfirmUpload key={`${file.name}:${file.lastModified}`} file={file} screenshot={screenshotFile} onClose={() => setFile(null)} onUploaded={() => {
       setFile(null)
       if (screenshotFile) setScreenshot(null)
-    }} onError={setError} />}
+    }} />}
   </>
 }

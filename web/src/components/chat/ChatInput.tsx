@@ -1,5 +1,5 @@
 import type { RefObject } from 'preact'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { me } from '../../app/state'
 import { useRoomStore } from '../room/RoomContext'
 import { TypingIndicator } from './TypingIndicator'
@@ -14,11 +14,10 @@ export function ChatInput({ inputRef, onEdit, wide = false, phone = false }: { i
   const text = store.chatDraft.value
   const setText = (value: string) => { store.chatDraft.value = value }
   const mentions = useMentionSuggestions(inputRef, text, setText)
-  const [notice, setNotice] = useState('')
   const lastTyping = useRef(-Infinity)
   const fileReceiver = useRef<((file: File) => void) | null>(null)
   const connected = store.server.value === 'connected'
-  const error = store.error.value
+  const notice = store.notice.value
   const anonymous = store.self.value?.anonymous ?? !me.value
   useLayoutEffect(() => {
     const ta = inputRef.current
@@ -32,12 +31,6 @@ export function ChatInput({ inputRef, onEdit, wide = false, phone = false }: { i
     ta.style.height = `${Math.min(18 * 5, ta.scrollHeight)}px`
     box.style.height = ''
   }, [text, inputRef])
-  useEffect(() => {
-    if (!connected || !error) { setNotice(''); return }
-    setNotice(error)
-    const timer = window.setTimeout(() => setNotice(''), 5000)
-    return () => window.clearTimeout(timer)
-  }, [error, connected])
   useEffect(() => () => store.setTyping(false), [store])
   function stopTyping() { store.setTyping(false) }
   function send() {
@@ -90,6 +83,6 @@ export function ChatInput({ inputRef, onEdit, wide = false, phone = false }: { i
       </button>}
     </div>
     <TypingIndicator />
-    {connected && notice && <div class={styles.notice} role="alert">{notice}</div>}
+    {connected && notice && <div class={styles.notice} role="alert">{notice.text}</div>}
   </div>
 }

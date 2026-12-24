@@ -33,7 +33,7 @@ export function useScreenKeyboard(page: RefObject<HTMLElement | null>): ScreenKe
       if (!open) { setKeyboard(null); return }
       const top = Math.round(view.offsetTop)
       const bottom = Math.max(0, Math.round(height - view.height - view.offsetTop)) + (document.fullscreenElement ? NAVIGATION_BAR : 0)
-      const chat = !!field.closest('aside, [data-chat-stage]')
+      const chat = !!field.closest('aside')
       setKeyboard((now) => now && now.top === top && now.bottom === bottom && now.chat === chat ? now : { top, bottom, chat })
     }
     view.addEventListener('resize', change)

@@ -1,5 +1,6 @@
 import { createPortal } from 'preact/compat'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { avatarOf } from '../../room/people'
 import { Avatar } from '../ui/Avatar'
 import type { useMentionSuggestions } from './useMentionSuggestions'
 import styles from './MentionPopup.module.css'
@@ -47,7 +48,7 @@ export function MentionPopup({ suggestions }: { suggestions: ReturnType<typeof u
     {users.map((user, i) => <div key={user.key} id={`${id}-${i}`} role="option" aria-selected={i === index}
       class={styles.option} onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
       onClick={() => accept(user)}>
-      <Avatar src={user.avatarUrl || (user.anonymous ? '/png/default_avatar_on_alpha.png' : undefined)} size={24} />
+      <Avatar src={avatarOf(user)} size={24} />
       <span>{user.nickname}</span>
     </div>)}
   </div>, container)

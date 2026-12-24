@@ -1,45 +1,49 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api } from '../../../api'
+import { api, errorText } from '../../../api'
 import type { RoomSettings } from '../../../room/protocol'
 import { useRoomStore } from '../RoomContext'
 
-// Each form edits only its own fields. Full replacements must retain the
-// latest values of every other setting, including screen.
-export function useRoomSettingsForm(fields: readonly (keyof RoomSettings)[]) {
+// The room's settings with what this form changed of them and has not saved.
+// Those changes stay when the settings come in anew: another admin saved, or
+// the connection was lost for a moment.
+export function useRoomSettingsForm() {
   const store = useRoomStore()
   const settings = store.settings.value
-  const [draft, setDraft] = useState(settings)
+  const [base, setBase] = useState(settings)
+  const [edits, setEdits] = useState<Partial<RoomSettings>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  useEffect(() => { setDraft(settings) }, [settings])
+  useEffect(() => { setBase(settings) }, [settings])
 
   function change<K extends keyof RoomSettings>(field: K, value: RoomSettings[K]) {
-    setDraft((current) => current && { ...current, [field]: value })
+    setEdits((current) => ({ ...current, [field]: value }))
     setError('')
     setMessage('')
   }
 
   async function save() {
     const current = store.settings.value
-    if (busy || !draft || !current || !store.rights.value.admin) return
-    const edited = Object.fromEntries(fields.map((field) => [field, draft[field]]))
+    if (busy || !current || !store.rights.value.admin) return
     setBusy(true)
     setError('')
     setMessage('')
     try {
+      // The server replaces all of them: the latest of every other setting,
+      // including screen, goes along.
       const saved = await api.put<RoomSettings>(
         `/api/admin/rooms/${encodeURIComponent(store.room)}/settings`,
-        { ...current, ...edited },
+        { ...current, ...edits },
       )
-      setDraft(saved)
-      setMessage('Settings saved.')
       // The room_settings push updates the store for all viewers.
+      setBase(saved)
+      setEdits((now) => Object.fromEntries(Object.entries(now).filter(([field, value]) => value !== edits[field as keyof RoomSettings])))
+      setMessage('Settings saved.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
   }
-  return { draft, change, save, busy, error, message }
+  return { draft: base && { ...base, ...edits }, change, save, busy, error, message }
 }

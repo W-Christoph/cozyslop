@@ -19,7 +19,7 @@ export function useDesktopPaste() {
     setText(value)
   }, [store])
   const close = () => { pending.current = false; setText(null) }
-  const dialog = text !== null && <PasteDialog text={text} onCancel={close} onAccept={(dontAsk) => {
+  const dialog = text !== null && <PasteDialog text={text} remote={store.isHost.value} onCancel={close} onAccept={(dontAsk) => {
     if (store.isHost.value) {
       if (dontAsk) updatePreferences({ askBeforePaste: false })
       store.neko.paste(text)

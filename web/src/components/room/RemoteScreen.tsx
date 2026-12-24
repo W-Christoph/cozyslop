@@ -15,7 +15,6 @@ interface Props {
   mobile: boolean
   pointer: RefObject<{ x: number; y: number }>
   video: RefObject<HTMLVideoElement | null>
-  onPlaybackBlocked: (blocked: boolean) => void
 }
 
 const MOUSE_MOVE_THROTTLE_MS = 10
@@ -50,7 +49,7 @@ function grabPicture(el: HTMLVideoElement | null): Picture | null {
   }
 }
 
-export function RemoteScreen({ mobile, pointer, video, onPlaybackBlocked }: Props) {
+export function RemoteScreen({ mobile, pointer, video }: Props) {
   const store = useRoomStore()
   const { neko } = store
   const stream = store.video.value === 'connected' ? store.stream.value : null
@@ -76,21 +75,27 @@ export function RemoteScreen({ mobile, pointer, video, onPlaybackBlocked }: Prop
     if (!el) return
     let cancelled = false
     el.srcObject = stream
-    onPlaybackBlocked(false)
+    store.blocked.value = false
     if (paused) el.pause()
     else if (stream) {
       void el.play().catch(() => {
         // A refused or interrupted play() says nothing final: autoplay may
         // already have started the video, or start it later (onPlaying).
-        if (!cancelled && el.paused) onPlaybackBlocked(true)
+        if (!cancelled && el.paused) store.blocked.value = true
       })
     }
     return () => { cancelled = true }
-  }, [stream, paused, video, onPlaybackBlocked])
+  }, [stream, paused, video, store])
 
   useEffect(() => {
-    store.grabPicture = () => grabPicture(video.current)
-    return () => { store.grabPicture = null }
+    store.screen = {
+      grabPicture: () => grabPicture(video.current),
+      // Call play in the gesture handler so restrictive mobile browsers can
+      // unlock playback; an effect alone may lose the browser's activation.
+      play: () => { void video.current?.play().then(() => { store.blocked.value = false }).catch(() => { store.blocked.value = true }) },
+      focus: () => overlay.current?.focus({ preventScroll: true }),
+    }
+    return () => { store.screen = null; store.blocked.value = false }
   }, [store, video])
 
   useEffect(() => {
@@ -286,7 +291,7 @@ export function RemoteScreen({ mobile, pointer, video, onPlaybackBlocked }: Prop
 
   return (
     <div class={styles.screen}>
-      <video ref={video} class={styles.video} autoplay playsInline onPlaying={() => onPlaybackBlocked(false)} />
+      <video ref={video} class={styles.video} autoplay playsInline onPlaying={() => { store.blocked.value = false }} />
       <div ref={overlay} class={styles.overlay} data-host={isHost} tabIndex={0} aria-label="Remote desktop"
         onPaste={(e) => {
           e.preventDefault()

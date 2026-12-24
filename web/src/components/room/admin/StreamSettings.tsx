@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { api } from '../../../api'
+import { api, errorText } from '../../../api'
 import { Button } from '../../Button'
 import { Spinner } from '../../ui/Spinner'
 import { Select } from '../../ui/Field'
@@ -25,8 +25,6 @@ import {
 } from './streamOptions'
 import { useRoomSettingsForm } from './useRoomSettingsForm'
 
-const fields = ['screen', 'stream'] as const
-
 interface Options {
   screens: Screen[]
   streams: Stream[] // the room's default first
@@ -34,7 +32,7 @@ interface Options {
 
 export function StreamSettings() {
   const store = useRoomStore()
-  const { draft, change, save, busy, error, message } = useRoomSettingsForm(fields)
+  const { draft, change, save, busy, error, message } = useRoomSettingsForm()
   const [options, setOptions] = useState<Options | null>(null)
   const [loadError, setLoadError] = useState('')
   const [revision, setRevision] = useState(0)
@@ -51,7 +49,7 @@ export function StreamSettings() {
           streams: res.streams.map(parseStream).filter((s): s is Stream => s !== null),
         })
       })
-      .catch((e) => active && setLoadError(e instanceof Error ? e.message : 'Something went wrong.'))
+      .catch((e) => active && setLoadError(errorText(e)))
     return () => {
       active = false
     }

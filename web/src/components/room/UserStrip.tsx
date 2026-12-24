@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { preferences } from '../../app/state'
+import { soundState } from '../../room/people'
 import type { User } from '../../room/protocol'
 import { useRoomStore } from './RoomContext'
 import { UserAvatar } from './UserAvatar'
@@ -47,7 +48,7 @@ export function UserStrip({ left, top = false, fullscreen, folded = false, hover
   const person = (user: User) => <div class={styles.user} role="listitem" key={user.key}>
     <div class={styles.avatar} tabIndex={0} aria-label={[user.nickname, userIdentity(user),
       !user.active && 'away', store.remoteHolder.value === user.key && 'has the remote',
-      showMuted && (user.muted ? (user.paused ? 'stream paused' : 'sound off') : user.listening && 'listening, no picture')].filter(Boolean).join(', ')}
+      showMuted && soundState(user).toLowerCase()].filter(Boolean).join(', ')}
       onPointerEnter={(e) => { if (e.pointerType === 'mouse' && !pinned.current) showHover(e, user) }}
       onPointerLeave={() => { if (!pinned.current) onHover(null) }}
       onPointerDown={(e) => {

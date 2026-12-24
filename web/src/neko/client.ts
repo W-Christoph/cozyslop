@@ -30,7 +30,6 @@ export interface NekoEvents {
   stream: (stream: MediaStream) => void
   host: (hostId: string | undefined) => void
   screen: (size: ScreenSize) => void
-  canHost: (canHost: boolean) => void
   // The desktop's clipboard changed; neko only tells the host.
   clipboard: (text: string) => void
   // The Downloads folder's content, on connect and whenever it changes. Our
@@ -66,7 +65,6 @@ interface Signal {
 export class NekoClient extends Emitter<NekoEvents> {
   sessionId = ''
   hostId: string | undefined
-  canHost = false
   screen: ScreenSize = { width: 1280, height: 720, rate: 30 }
   status: NekoStatus = 'disconnected'
 
@@ -74,6 +72,7 @@ export class NekoClient extends Emitter<NekoEvents> {
   private path = ''
   private token = ''
   private audioOnly = false
+  private media = true
   private streamBuffer: number | null = null
   private tcpOnly = false
   private tcpOffered = false
@@ -92,10 +91,12 @@ export class NekoClient extends Emitter<NekoEvents> {
 
   // path is the room's neko prefix on our server, e.g. /neko/default.
   // video picks a capture pipeline (quality preset); with audioOnly, neko
-  // sends no video track.
-  connect(path: string, token: string, { audioOnly = false, video = '' } = {}) {
+  // sends no video track. Without media there is no stream at all, only the
+  // list of the desktop's files.
+  connect(path: string, token: string, { audioOnly = false, video = '', media = true } = {}) {
     this.teardown()
-    this.setStatus('connecting')
+    this.media = media
+    this.setStatus(media ? 'connecting' : 'disconnected')
     this.path = path
     this.token = token
     this.audioOnly = audioOnly
@@ -111,7 +112,7 @@ export class NekoClient extends Emitter<NekoEvents> {
       this.staleTimer = window.setInterval(() => {
         if (ws === this.ws && Date.now() - this.lastMessage > STALE_TIMEOUT_MS) this.fail('connection timed out')
       }, 5_000)
-      this.requestPeer()
+      if (media) this.requestPeer()
     }
     ws.onmessage = (e) => {
       if (ws !== this.ws) return
@@ -147,7 +148,7 @@ export class NekoClient extends Emitter<NekoEvents> {
   setTcpOnly(tcpOnly: boolean) {
     if (tcpOnly === this.tcpOnly) return
     this.tcpOnly = tcpOnly
-    if (this.ws?.readyState !== WebSocket.OPEN) return
+    if (!this.media || this.ws?.readyState !== WebSocket.OPEN) return
     this.closePeer()
     this.setStatus('connecting')
     this.requestPeer()
@@ -244,8 +245,9 @@ export class NekoClient extends Emitter<NekoEvents> {
   }
 
   // Ask for the Downloads folder's content again; it arrives as 'files'.
+  // False without a connection to ask over.
   requestFiles() {
-    this.send('filetransfer/update')
+    return this.send('filetransfer/update')
   }
 
   // Where to download a file of the Downloads folder from. The address holds
@@ -299,7 +301,6 @@ export class NekoClient extends Emitter<NekoEvents> {
     switch (event) {
       case 'system/init':
         this.sessionId = payload.session_id
-        this.updateProfile(payload.sessions?.[payload.session_id]?.profile)
         this.updateScreen(payload.screen_size)
         this.updateHost(payload.control_host)
         break
@@ -324,9 +325,6 @@ export class NekoClient extends Emitter<NekoEvents> {
         if (this.screen.width > before.width || this.screen.height > before.height) this.renewPeer()
         break
       }
-      case 'session/profile':
-        if (payload.id === this.sessionId) this.updateProfile(payload)
-        break
       case 'clipboard/updated':
         if (typeof payload?.text === 'string') this.emit('clipboard', payload.text)
         break
@@ -478,15 +476,10 @@ export class NekoClient extends Emitter<NekoEvents> {
     this.emit('screen', size)
   }
 
-  private updateProfile(profile: { can_host?: boolean } | undefined) {
-    this.canHost = !!profile?.can_host
-    this.emit('canHost', this.canHost)
-  }
-
   private send(event: string, payload?: unknown) {
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ event, payload }))
-    }
+    if (this.ws?.readyState !== WebSocket.OPEN) return false
+    this.ws.send(JSON.stringify({ event, payload }))
+    return true
   }
 
   // Input goes on the data channel when there is one: it skips the queue

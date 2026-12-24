@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useRoute } from 'preact-iso'
 import { me, preferences, serverSettings, settingsOpen } from '../app/state'
 import { useChatEvents } from '../components/chat/useChatEvents'
-import { ChatStage } from '../components/room/ChatStage'
 import { ChatViewActions } from '../components/room/ChatViewBar'
 import { Controls } from '../components/room/Controls'
+import { DesktopUploadStatus, useDropGuard } from '../components/room/DesktopUpload'
 import { FilesWindow } from '../components/room/FilesWindow'
 import { WatchlogWindow } from '../components/room/WatchlogWindow'
 import { KickedScreen } from '../components/room/KickedScreen'
@@ -79,12 +79,12 @@ export function RoomPage() {
   const onStream = fullscreen && !phone
   const upright = fullscreen && phone
   useCameraStrip(upright)
-  // Join and leave lines live here: the chat moves into the chat view and back.
   const lines = useChatEvents(store)
   const left = onStream || (preferences.value.userlistOnLeft && !narrow)
   const admin = store.rights.value.admin
   useRoomPresence()
   useAwayLine()
+  useDropGuard()
   const files = store.rights.value.upload
   // For accounts, while the server keeps one.
   const watchlog = serverSettings.value.watchlog && store.self.value?.anonymous === false && me.value !== null && !me.value.watchlogOff
@@ -121,7 +121,7 @@ export function RoomPage() {
   useRoomShortcuts({
     windowOpen: overlay,
     onFullscreen: () => { void toggle() },
-    onChat: () => setChatOpen((value) => !value),
+    onChat: () => { if (!chatView) setChatOpen((value) => !value) },
     onUsers: () => setUserlistHidden((value) => !value),
     onMessage: () => {
       setChatOpen(true)
@@ -142,15 +142,19 @@ export function RoomPage() {
       // chat keeps its text and pictures draggable.
       onDragStart={(e) => {
         const from = e.target instanceof Element ? e.target : (e.target as Node | null)?.parentElement
-        if (!from?.closest('aside, [data-chat-stage]')) e.preventDefault()
+        if (!from?.closest('aside')) e.preventDefault()
       }}>
       {upright && <div class={styles.camera}>{!userlistHidden && <UserStrip left={false} top fullscreen={false} hover={hover} onHover={setHover} />}</div>}
       {!userlistHidden && left && !phoneChat && <UserStrip left fullscreen={onStream} hover={hover} onHover={setHover} />}
       {stage && !userlistHidden && <PeoplePanel />}
       <div class={styles.videoWrapper}>
-        {stage ? <ChatStage lines={lines} actions={!chatOpen} /> : phoneChat && <PhoneChatBar watchlog={watchlog} onPersonalSettings={() => { settingsOpen.value = 'appearance' }} onWindow={openWindow} />}
-        <VideoArea hidden={chatView} disconnected={!connected && wasConnected.current} error={error} />
-        <NetworkNotice />
+        {phoneChat && <PhoneChatBar watchlog={watchlog} onPersonalSettings={() => { settingsOpen.value = 'appearance' }} onWindow={openWindow} />}
+        <VideoArea hidden={chatView} disconnected={!connected && wasConnected.current} />
+        <div class={styles.notices}>
+          <NetworkNotice />
+          {error && <div role="alert" class={styles.error}>{error}</div>}
+          <DesktopUploadStatus />
+        </div>
         {!phoneChat && <div class={styles.toolbar} data-remote-passthrough={onStream || undefined}>
           <Controls fullscreen={fullscreen} onStream={onStream} userlistHidden={userlistHidden} chatOpen={chatOpen} chatView={chatView} unreadChat={unreadChat} window={roomWindow} watchlog={watchlog}
             onToggleUsers={() => setUserlistHidden((value) => !value)} onPersonalSettings={() => { settingsOpen.value = 'appearance' }}
@@ -159,7 +163,7 @@ export function RoomPage() {
         </div>}
       </div>
       {stage && chatOpen && <ChatViewActions corner />}
-      {!stage && <Sidebar chatOpen={chatShown} lines={lines} fullscreen={onStream} idle={idle && !overlay} phoneView={phoneChat} />}
+      <Sidebar chatOpen={chatShown} lines={lines} onStream={onStream} idle={idle && !overlay} stage={stage} actions={!chatOpen} phoneView={phoneChat} />
       {personalSettings && <SettingsDialog onClose={wake} />}
       {roomWindow === 'files' && files && <FilesWindow onClose={closeWindow} />}
       {roomWindow === 'settings' && admin && <RoomSettingsWindow onClose={closeWindow} />}

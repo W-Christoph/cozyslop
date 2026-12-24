@@ -11,7 +11,7 @@ const labels = ['Default remote permission', 'Default image permission', 'Defaul
 
 export function RoomDefaultsRow() {
   const store = useRoomStore()
-  const { draft, change, save, busy, error, message } = useRoomSettingsForm(fields)
+  const { draft, change, save, busy, error, message } = useRoomSettingsForm()
   const saved = store.settings.value
   const dirty = !!draft && !!saved && fields.some((field) => draft[field] !== saved[field])
   return (

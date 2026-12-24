@@ -30,7 +30,9 @@ export function MobileRemoteControls({ pointer }: { pointer: RefObject<{ x: numb
   return (
     <><div class={styles.controls} aria-label="Mobile remote controls">
       <div class={styles.keyboard}>
-        <button aria-label="Toggle remote keyboard" aria-pressed={keyboardOpen} onClick={() => {
+        <button aria-label="Toggle remote keyboard" aria-pressed={keyboardOpen}
+          // Keeps the focus where it is until the click: that tells whether the keyboard is open.
+          onMouseDown={(e) => e.preventDefault()} onClick={() => {
           if (document.activeElement === textarea.current) textarea.current?.blur()
           else textarea.current?.focus()
         }}><img src="/svg/keyboard.svg" alt="" /></button>

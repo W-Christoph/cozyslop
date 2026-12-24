@@ -110,7 +110,7 @@ test('a refused chat message comes back into the box, before what was written si
   assert.equal(store.chatDraft.value, 'two\nfour')
   room.message({ type: 'error', message: 'Too fast.', ref: refs[2] })
   assert.equal(store.chatDraft.value, 'two\nthree\nfour')
-  assert.equal(store.error.value, 'Too fast.')
+  assert.equal(store.notice.value.text, 'Too fast.')
   // Answered ones, and errors of other messages, leave the box alone.
   room.message({ type: 'error', message: 'Late.', ref: refs[2] })
   room.message({ type: 'error', message: 'Not allowed.' })
@@ -137,16 +137,19 @@ test('after a lost connection only chat messages missing from the history come b
   assert.equal(store.chatDraft.value, 'arrived\nlost', 'only once')
 })
 
-test('availability comes from welcome; restart sends the action and clears old errors', (t) => {
+test('availability comes from welcome; a refused restart says why where it was asked for', (t) => {
   const { store, room, welcome } = fixture(t)
   assert.equal(store.restartAvailable.value, false)
   welcome(true)
   assert.equal(store.restartAvailable.value, true)
-  room.message({ type: 'error', message: 'The room was restarted recently. Try again in 60 minutes.' })
-  assert.match(store.error.value, /Try again/)
   store.restart()
-  assert.deepEqual(room.sent, [{ type: 'restart' }])
-  assert.equal(store.error.value, null)
+  const { ref, ...sent } = room.sent.at(-1)
+  assert.deepEqual(sent, { type: 'restart' })
+  room.message({ type: 'error', message: 'The room was restarted recently. Try again in 60 minutes.', ref })
+  assert.match(store.restartError.value, /Try again/)
+  assert.equal(store.notice.value, null)
+  store.restart()
+  assert.equal(store.restartError.value, '')
   welcome(false)
   assert.equal(store.restartAvailable.value, false)
 })
@@ -242,6 +245,8 @@ test('desktop token failures back off without an announced restart; generic erro
   const { store, room, tick, timers, welcome, delays } = fixture(t)
   welcome(false)
   room.message({ type: 'error', message: 'Action denied.' })
+  tick() // the notice goes
+  delays.length = 0
   assert.equal(timers.size, 0)
   for (let attempt = 0; attempt < 3; attempt++) {
     room.message({ type: 'neko_unavailable', message: 'Desktop unavailable.' })
@@ -302,7 +307,7 @@ test('an offline desktop stops retries and its errors; online asks for a token a
   assert.deepEqual(delays, [1500])
 })
 
-test('the desktop state comes from welcome; offline keeps unrelated errors', (t) => {
+test('the desktop state comes from welcome; offline keeps notices', (t) => {
   const { store, room, welcome } = fixture(t)
   room.message({ type: 'welcome', desktop: 'offline', self: { key: 'u:1' }, rights: {}, settings: {}, users: [], history: [], remote: null })
   assert.equal(store.desktopOffline.value, true)
@@ -310,7 +315,8 @@ test('the desktop state comes from welcome; offline keeps unrelated errors', (t)
   assert.equal(store.desktopOffline.value, false)
   room.message({ type: 'error', message: 'Action denied.' })
   room.message({ type: 'desktop', state: 'offline' })
-  assert.equal(store.error.value, 'Action denied.')
+  assert.equal(store.notice.value.text, 'Action denied.')
+  assert.equal(store.error.value, null)
 })
 
 test('room close immediately clears a pending desktop retry', (t) => {
@@ -385,20 +391,22 @@ test('generic errors do not initiate desktop recovery during an announced restar
   const { store, room, timers, tick } = fixture(t)
   room.message({ type: 'restarting', by: 'Alice' })
   room.message({ type: 'error', message: 'Action denied.' })
-  assert.equal(store.error.value, 'Action denied.')
-  assert.equal(timers.size, 0)
+  assert.equal(store.notice.value.text, 'Action denied.')
+  assert.equal(store.error.value, null)
   tick()
+  assert.equal(store.notice.value, null, 'it goes by itself')
+  assert.equal(timers.size, 0)
   assert.deepEqual(room.sent, [])
 })
 
 test('desktop file actions resolve with their own answer and fail when the connection drops', async (t) => {
   const { store, room } = fixture(t)
   let listed = 0
-  store.neko.requestFiles = () => { listed++ }
+  store.neko.requestFiles = () => { listed++; return true }
   store.desktopFiles.value = [{ name: 'a.mp4', type: 'file', size: 1 }, { name: 'b.mp4', type: 'file', size: 2 }]
   const gone = store.desktopFileAction('delete', 'a.mp4')
   const played = store.desktopFileAction('play', 'b.mp4')
-  assert.deepEqual(room.sent.slice(-2), [{ type: 'file_delete', name: 'a.mp4' }, { type: 'file_play', name: 'b.mp4' }])
+  assert.deepEqual(room.sent.slice(-2).map(({ ref, ...sent }) => sent), [{ type: 'file_delete', name: 'a.mp4' }, { type: 'file_play', name: 'b.mp4' }])
   room.message({ type: 'file_result', action: 'play', name: 'b.mp4', error: 'Bob owns the remote.' })
   assert.equal(await played, 'Bob owns the remote.')
   assert.equal(store.desktopFiles.value.length, 2)
@@ -409,6 +417,12 @@ test('desktop file actions resolve with their own answer and fail when the conne
   // An answer nobody waits for changes nothing.
   room.message({ type: 'file_result', action: 'delete', name: 'b.mp4', error: '' })
   assert.equal(store.desktopFiles.value.length, 1)
+
+  // Too many at once: refused before it is looked at.
+  const refused = store.desktopFileAction('play', 'b.mp4')
+  room.message({ type: 'error', message: 'Too fast.', ref: room.sent.at(-1).ref })
+  assert.equal(await refused, 'Too fast.')
+  assert.equal(store.notice.value, null)
 
   const lost = store.desktopFileAction('delete', 'b.mp4')
   room.onclose({ code: 1006 })
@@ -448,7 +462,7 @@ test('the last frame stands in for the preview and is kept for the chat view to 
   welcome(false)
   const rect = { left: 0, top: 0, width: 640, height: 360 }
   let grabs = 0
-  store.grabPicture = () => { grabs++; return { image: 'data:image/jpeg;base64,LAST', rect } }
+  store.screen = { grabPicture: () => { grabs++; return { image: 'data:image/jpeg;base64,LAST', rect } } }
   store.pause()
   assert.equal(store.preview.value.image, 'data:image/jpeg;base64,LAST')
   assert.deepEqual({ ...store.lastPicture, time: 0 }, { image: 'data:image/jpeg;base64,LAST', rect, time: 0 })
@@ -525,4 +539,111 @@ test('with the setting Sound only, play and pause stay sound only', (t) => {
   assert.equal(store.paused.value, false)
   assert.equal(store.audioOnly.value, true)
   assert.equal(store.listening.value, false)
+})
+
+test('an edit stays open until the chat has it, and keeps the text when it does not get there', (t) => {
+  const { store, room, tick, sockets } = fixture(t)
+  const message = { id: 1, author: 'u:1', body: 'Helo', type: 'text', avatarUrl: '' }
+  const welcome = (socket, history) => socket.message({ type: 'welcome', restart: false, self: { key: 'u:1' }, rights: {}, settings: {}, users: [], history, remote: null })
+  welcome(room, [message])
+  // Nothing changed: nothing sent, so not marked as edited.
+  store.startEdit(1)
+  assert.equal(store.editing.value, 1)
+  store.saveEdit()
+  assert.equal(store.chatEdit.value, null)
+  assert.deepEqual(room.sent, [])
+  // Refused, then taken.
+  store.startEdit(1)
+  store.writeEdit('Hello\n')
+  store.saveEdit()
+  store.saveEdit()
+  assert.equal(room.sent.length, 1)
+  const { ref, ...sent } = room.sent[0]
+  assert.deepEqual(sent, { type: 'chat_edit', id: 1, body: 'Hello' })
+  room.message({ type: 'error', message: 'Too fast.', ref })
+  assert.deepEqual(store.chatEdit.value, { id: 1, body: 'Hello', saving: false, error: 'Too fast.' })
+  assert.equal(store.notice.value, null)
+  store.saveEdit()
+  room.message({ type: 'chat_edited', id: 2, body: 'Other' })
+  assert.equal(store.editing.value, 1)
+  room.message({ type: 'chat_edited', id: 1, body: 'Hello' })
+  assert.equal(store.chatEdit.value, null)
+  // The connection goes before the answer, once with and once without the
+  // change made.
+  let socket = room
+  for (const arrived of [true, false]) {
+    store.startEdit(1)
+    store.writeEdit('Hello there')
+    store.saveEdit()
+    socket.readyState = 3
+    socket.onclose({ code: 1006 })
+    assert.match(store.chatEdit.value.error, /connection was lost/)
+    store.saveEdit()
+    assert.equal(store.chatEdit.value.saving, false, 'not while disconnected')
+    tick()
+    socket = sockets.at(-1)
+    socket.onopen()
+    welcome(socket, [{ ...message, body: arrived ? 'Hello there' : 'Hello' }])
+    assert.equal(store.chatEdit.value?.body, arrived ? undefined : 'Hello there')
+    welcome(socket, [{ ...message, body: 'Hello' }])
+  }
+})
+
+test('what happens in the room is told once: messages, people coming and going, and what a lost connection missed', (t) => {
+  const { store, room, tick, sockets } = fixture(t), told = []
+  for (const event of ['message', 'joined', 'left']) store.on(event, ({ id, key }) => told.push([event, id ?? key]))
+  store.on('welcome', (missed) => told.push(['welcome', missed]))
+  const text = (id, author = 'u:2') => ({ id, author, body: 'Hi', type: 'text', avatarUrl: '/me.png' })
+  const self = { key: 'u:1', avatarUrl: '/me.png' }
+  const welcome = (socket, history) => socket.message({ type: 'welcome', restart: false, self, rights: {}, settings: {}, users: [self], history, remote: null })
+  welcome(room, [text(1)])
+  assert.deepEqual(told.splice(0), [['welcome', 0]], 'what was there on joining is not new')
+  room.message({ type: 'chat', message: text(2, 'u:1') })
+  room.message({ type: 'user_updated', user: { ...self, avatarUrl: '/new.png' } })
+  room.message({ type: 'chat_edited', id: 1, body: 'Hey' })
+  room.message({ type: 'chat_deleted', id: 1 })
+  assert.deepEqual(told.splice(0), [['message', 2]])
+  room.message({ type: 'user_joined', user: { key: 'u:2' } })
+  room.message({ type: 'user_joined', user: { key: 'u:2' } })
+  room.message({ type: 'user_left', key: 'u:2' })
+  room.message({ type: 'user_left', key: 'u:2' })
+  assert.deepEqual(told.splice(0), [['joined', 'u:2'], ['left', 'u:2']])
+  room.readyState = 3
+  room.onclose({ code: 1006 })
+  tick()
+  sockets.at(-1).onopen()
+  welcome(sockets.at(-1), [text(1), text(2, 'u:1'), text(3), text(4, 'u:1'), text(5)])
+  assert.deepEqual(told, [['welcome', 2]], 'others wrote two of the three')
+})
+
+test('the Files window has a connection without a stream while paused', (t) => {
+  const { store, room, welcome } = fixture(t), connected = []
+  store.neko.connect = (path, token, options) => connected.push(options)
+  store.neko.requestFiles = () => false
+  welcome(false)
+  const answer = () => room.message({ type: 'neko', token: 'fresh', path: '/neko/default' })
+  store.setFilesOpen(true)
+  assert.deepEqual(room.sent, [], 'the stream has one')
+  store.pause()
+  assert.deepEqual(room.sent.splice(0), [{ type: 'neko_token' }])
+  answer()
+  assert.deepEqual(connected.splice(0), [{ media: false }])
+  store.refreshDesktopFiles()
+  assert.deepEqual(room.sent.splice(0), [{ type: 'neko_token' }], 'Refresh gets it back')
+  store.setFilesOpen(false)
+  answer()
+  assert.deepEqual(connected, [])
+})
+
+test('mentions depend on the names in the room, not on what else changes about people', (t) => {
+  const { store, room, welcome } = fixture(t)
+  welcome(false)
+  const bob = { key: 'u:2', nickname: 'B ob', avatarUrl: '' }
+  room.message({ type: 'user_joined', user: bob })
+  const names = store.mentionNames.value
+  assert.deepEqual([...names], ['bob'])
+  room.message({ type: 'user_updated', user: { ...bob, muted: true } })
+  assert.equal(store.mentionNames.value, names)
+  room.message({ type: 'user_updated', user: { ...bob, nickname: 'Rob' } })
+  assert.deepEqual([...store.mentionNames.value], ['rob'])
 })

@@ -1,5 +1,6 @@
 import type { User } from '../../room/protocol'
-import { pingCount, pingName } from './parseMessage'
+import { pingName } from '../../room/people'
+import { pingCount } from './parseMessage'
 
 export interface MentionToken {
   start: number

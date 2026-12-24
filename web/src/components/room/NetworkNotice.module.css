@@ -1,5 +1,3 @@
-/* Over the top of the stream, or of the chat in its place. */
-.place { position: absolute; top: var(--space-2); left: 0; right: 0; z-index: 6; display: flex; justify-content: center; padding: 0 var(--space-2); pointer-events: none; }
 .notice {
   display: flex;
   align-items: center;

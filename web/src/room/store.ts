@@ -6,7 +6,9 @@ import { batch, computed, signal } from '@preact/signals'
 import { refreshMe } from '../app/state'
 import { parseStream } from '../components/room/admin/streamOptions'
 import { NekoClient, type DesktopFile, type NekoStatus } from '../neko/client'
+import { Emitter } from '../neko/emitter'
 import { StreamNetwork } from './network'
+import { avatarOf, matchedPingNames } from './people'
 import type { ChatMessage, KickReason, Rights, RoomSettings, ServerMessage, User, WatchMark, WatchMine, WatchPlaying, WatchProposal } from './protocol'
 import { RoomSocket } from './socket'
 
@@ -17,6 +19,7 @@ const NEKO_RETRY_MAX_MS = 30_000
 const NEKO_FAILURES_BEFORE_NOTICE = 3
 const NEKO_FAILURE_NOTICE = "Can't connect to the room's video. Your network may be blocking it; still trying."
 const TYPING_TIMEOUT_MS = 3_000
+const NOTICE_MS = 5_000
 
 const noRights: Rights = { admin: false, trusted: false, remote: false, image: false, upload: false }
 
@@ -32,12 +35,38 @@ export interface Picture {
   rect: { left: number; top: number; width: number; height: number }
 }
 
+// What the screen (RemoteScreen) does for the rest of the room.
+export interface Screen {
+  grabPicture: () => Picture | null
+  play: () => void // from a click, for browsers that wait for one
+  focus: () => void // typing goes to the desktop
+}
+
 export interface Kick {
   reason: KickReason
   bannedUntil?: number | null // unix seconds; null = forever
 }
 
-export class RoomStore {
+// A message of the chat being edited: the text so far, and why the server did
+// not take it.
+export interface ChatEdit {
+  id: number
+  body: string
+  saving: boolean
+  error: string
+}
+
+export interface RoomEvents {
+  // The server's state of the room replaced ours, on joining and after a lost
+  // connection. missed: messages of others that came in between.
+  welcome: (missed: number) => void
+  // A message as it comes in: not the history of a welcome, an edit or a deletion.
+  message: (message: ChatMessage) => void
+  joined: (user: User) => void
+  left: (user: User) => void
+}
+
+export class RoomStore extends Emitter<RoomEvents> {
   readonly neko = new NekoClient()
   readonly network = new StreamNetwork(this.neko)
 
@@ -45,7 +74,9 @@ export class RoomStore {
   readonly server = signal<'connecting' | 'connected'>('connecting')
   readonly video = signal<NekoStatus>('disconnected')
   readonly stream = signal<MediaStream | null>(null)
-  readonly error = signal<string | null>(null)
+  readonly error = signal<string | null>(null) // why there is no stream
+  // Something the server refused, for a few seconds under the chat.
+  readonly notice = signal<{ text: string } | null>(null)
   readonly kicked = signal<Kick | null>(null)
   // The server says the room's desktop is gone; it says when it is back.
   readonly desktopOffline = signal(false)
@@ -57,9 +88,11 @@ export class RoomStore {
   readonly users = signal<ReadonlyMap<string, User>>(new Map())
   readonly chat = signal<readonly ChatMessage[]>([])
   readonly typing = signal<ReadonlySet<string>>(new Set()) // identity keys
-  // What is written in the chat box and not sent yet, or sent and refused;
-  // the box is remounted when the chat moves into the chat view and back.
+  // What is written in the chat box and not sent yet, or sent and refused.
   readonly chatDraft = signal('')
+  // Closed once the change is in the chat.
+  readonly chatEdit = signal<ChatEdit | null>(null)
+  readonly editing = computed(() => this.chatEdit.value?.id ?? null)
   // Where this visit started in the chat: after the last message that was
   // there at the first welcome (after: null if there was none). The room's
   // chat is not kept for long, so that is what is worth marking.
@@ -76,12 +109,15 @@ export class RoomStore {
   readonly watchProposal = signal<WatchProposal | null>(null) // to mark one watched
   readonly restartAvailable = signal(false)
   readonly restarting = signal<string | null>(null) // nickname
+  readonly restartError = signal('')
 
   // remote, as neko sees this tab
   readonly isHost = signal(false)
 
   // local playback: paused = no stream at all; audioOnly = sound without video
   readonly paused = signal(false)
+  // The browser plays nothing until someone clicks (Screen.play).
+  readonly blocked = signal(false)
   readonly desktopUpload = signal<DesktopUpload>({ state: 'idle', progress: 0, message: '' })
   // The desktop's Downloads folder; empty without the upload right.
   readonly desktopFiles = signal<readonly DesktopFile[]>([])
@@ -94,14 +130,21 @@ export class RoomStore {
   // is no picture: paused, or sound only. Until the first one comes, the
   // last frame of the stream.
   readonly preview = signal<{ image: string; time: number } | null>(null)
-  // The screen sets grabPicture while it is shown. The picture it grabs as
-  // the stream goes away is kept in lastPicture for the chat view's preview
-  // to shrink from (StreamPreview takes it).
-  grabPicture: (() => Picture | null) | null = null
+  // The screen, while it is shown. The picture it grabs as the stream goes
+  // away is kept in lastPicture for the chat view's preview to shrink from
+  // (StreamPreview takes it).
+  screen: Screen | null = null
   lastPicture: (Picture & { time: number }) | null = null
 
   readonly selfKey = computed(() => this.self.value?.key ?? null)
-  readonly hasRemote = computed(() => this.isHost.value)
+  // The nicknames as mentions write them. The same set until one of them
+  // changes: every message with a mention in it depends on it.
+  private names: ReadonlySet<string> = new Set()
+  readonly mentionNames = computed(() => {
+    const names = matchedPingNames(this.users.value)
+    if (names.size !== this.names.size || [...names].some((name) => !this.names.has(name))) this.names = names
+    return this.names
+  })
 
   private socket: RoomSocket
   private offs: (() => void)[] = []
@@ -109,15 +152,19 @@ export class RoomStore {
   private uploadReset?: number
   private uploadController?: AbortController
   // Deletions and plays the server has not answered yet, oldest first.
-  private fileActions: { action: 'delete' | 'play'; name: string; done: (error: string) => void }[] = []
+  private fileActions: { action: 'delete' | 'play'; name: string; ref: number; done: (error: string) => void }[] = []
+  private filesOpen = false
   // Chat messages the server has not answered yet, by ref. after is the
   // newest message there was: the message itself is newer.
   private sending = new Map<number, { body: string; after: number }>()
   private lastRef = 0
+  // Whose messages say themselves why the server refused them, by ref; the
+  // reason of any other is a notice.
+  private refusals = new Map<number, (reason: string) => void>()
+  private noticeTimer?: number
   private returned = '' // what the draft starts with that was refused
   private nekoRetryMs = NEKO_RETRY_MS
   private nekoFailures = 0
-  private nekoUnavailable = '' // the server's last "desktop not reachable" text
   private typingTimers = new Map<string, number>()
 
   constructor(
@@ -125,6 +172,7 @@ export class RoomStore {
     access?: string, // temporary access invite code
     { audioOnly = false, autoConnect = true } = {},
   ) {
+    super()
     this.soundOnly = this.audioOnly.value = audioOnly
     this.socket = new RoomSocket(room, access, autoConnect)
     const neko = this.neko
@@ -132,8 +180,11 @@ export class RoomStore {
       this.socket.on('open', () => (this.server.value = 'connected')),
       this.socket.on('close', () => {
         this.server.value = 'connecting'
+        this.error.value = null
         window.clearTimeout(this.nekoRetry)
         this.failFileActions()
+        this.refusals.clear()
+        this.failEdit('The connection was lost before this was saved.')
         // The server drops our neko member with the socket; a new token
         // comes after reconnecting.
         neko.disconnect()
@@ -170,6 +221,7 @@ export class RoomStore {
     this.failFileActions()
     window.clearTimeout(this.nekoRetry)
     window.clearTimeout(this.uploadReset)
+    window.clearTimeout(this.noticeTimer)
     this.typingTimers.forEach((t) => window.clearTimeout(t))
     this.offs.forEach((off) => off())
     this.network.dispose()
@@ -211,12 +263,46 @@ export class RoomStore {
     }
   }
 
-  editChat(id: number, body: string) {
-    this.socket.send({ type: 'chat_edit', id, body })
+  startEdit(id: number) {
+    const message = this.chat.value.find((m) => m.id === id)
+    if (message) this.chatEdit.value = { id, body: message.body, saving: false, error: '' }
+  }
+
+  writeEdit(body: string) {
+    if (this.chatEdit.value) this.chatEdit.value = { ...this.chatEdit.value, body }
+  }
+
+  cancelEdit() {
+    this.chatEdit.value = null
+  }
+
+  // The editor stays open until the server has the change: it keeps the text
+  // when the server refuses it or the connection is lost.
+  saveEdit() {
+    const edit = this.chatEdit.value
+    const body = edit?.body.replace(/^\n+|\n+$/g, '')
+    if (!edit || edit.saving || !body?.trim()) return
+    if (this.chat.value.some((m) => m.id === edit.id && m.body === body)) { this.cancelEdit(); return } // nothing to change
+    if (this.server.value !== 'connected') return
+    this.chatEdit.value = { ...edit, body, saving: true, error: '' }
+    const ref = ++this.lastRef
+    this.refusals.set(ref, (reason) => { if (this.chatEdit.value?.id === edit.id) this.failEdit(reason) })
+    this.socket.send({ type: 'chat_edit', id: edit.id, body, ref })
+  }
+
+  private failEdit(error: string) {
+    if (this.chatEdit.value?.saving) this.chatEdit.value = { ...this.chatEdit.value, saving: false, error }
   }
 
   deleteChat(id: number) {
     this.socket.send({ type: 'chat_delete', id })
+  }
+
+  // Under the chat, for a few seconds.
+  notify(text: string) {
+    window.clearTimeout(this.noticeTimer)
+    this.notice.value = { text }
+    this.noticeTimer = window.setTimeout(() => { this.notice.value = null }, NOTICE_MS)
   }
 
   setTyping(typing: boolean) {
@@ -300,6 +386,7 @@ export class RoomStore {
     this.neko.disconnect()
     this.listening.value = false
     this.applyAudioOnly()
+    this.connectFiles()
   }
 
   // Sound only until watch or pause, whatever the setting.
@@ -333,7 +420,7 @@ export class RoomStore {
   // The stream's last frame, before it goes: the preview until the server's
   // first still.
   private keepPicture() {
-    const picture = this.grabPicture?.()
+    const picture = this.screen?.grabPicture()
     if (!picture) return
     const time = Date.now()
     this.lastPicture = { ...picture, time }
@@ -423,8 +510,11 @@ export class RoomStore {
   }
 
   restart() {
-    this.error.value = null
-    this.socket.send({ type: 'restart' })
+    this.restartError.value = ''
+    if (this.server.value !== 'connected') { this.restartError.value = 'Not connected to the room.'; return }
+    const ref = ++this.lastRef
+    this.refusals.set(ref, (reason) => { this.restartError.value = reason })
+    this.socket.send({ type: 'restart', ref })
   }
 
   private resetDesktopUploadLater() {
@@ -434,9 +524,21 @@ export class RoomStore {
     }, 5_000)
   }
 
+  // The Files window is open. The list comes over the stream's connection;
+  // while paused there is one without a stream for it.
+  setFilesOpen(open: boolean) {
+    this.filesOpen = open
+    if (open) this.connectFiles()
+    else if (this.paused.value) this.neko.disconnect()
+  }
+
+  private connectFiles() {
+    if (this.filesOpen && this.paused.value) this.socket.send({ type: 'neko_token' })
+  }
+
   // List the desktop's Downloads folder again.
   refreshDesktopFiles() {
-    this.neko.requestFiles()
+    if (!this.neko.requestFiles()) this.connectFiles()
   }
 
   desktopFileUrl(name: string) {
@@ -448,8 +550,13 @@ export class RoomStore {
   desktopFileAction(action: 'delete' | 'play', name: string): Promise<string> {
     if (this.server.value !== 'connected') return Promise.resolve('Not connected to the room.')
     return new Promise((done) => {
-      this.fileActions.push({ action, name, done })
-      this.socket.send({ type: `file_${action}`, name })
+      const ref = ++this.lastRef
+      this.fileActions.push({ action, name, ref, done })
+      this.refusals.set(ref, (reason) => {
+        this.fileActions = this.fileActions.filter((a) => a.ref !== ref)
+        done(reason)
+      })
+      this.socket.send({ type: `file_${action}`, name, ref })
     })
   }
 
@@ -489,7 +596,9 @@ export class RoomStore {
 
   private onMessage(msg: ServerMessage) {
     switch (msg.type) {
-      case 'welcome':
+      case 'welcome': {
+        const newest = Math.max(0, ...this.chat.value.map((m) => m.id))
+        const missed = this.welcomed ? msg.history.filter((m) => m.id > newest && m.author !== msg.self.key).length : 0
         batch(() => {
           this.self.value = msg.self
           this.setRights(msg.rights)
@@ -497,6 +606,9 @@ export class RoomStore {
           this.users.value = new Map(msg.users.map((u) => [u.key, u]))
           this.chat.value = msg.history
           this.settleSending(msg.history)
+          // An edit whose answer was lost with the connection.
+          const edit = this.chatEdit.value
+          if (edit?.error && msg.history.some((m) => m.id === edit.id && m.body === edit.body)) this.chatEdit.value = null
           if (!this.welcomed) {
             this.welcomed = true
             const last = msg.history.at(-1)
@@ -511,13 +623,14 @@ export class RoomStore {
           this.desktopOffline.value = msg.desktop === 'offline'
           this.error.value = null
         })
+        this.emit('welcome', missed)
         break
+      }
       case 'desktop':
         if (msg.state === 'offline') {
           batch(() => {
             this.desktopOffline.value = true
-            // The offline notice replaces the video's connection errors.
-            if (this.error.value === NEKO_FAILURE_NOTICE || this.error.value === this.nekoUnavailable) this.error.value = null
+            this.error.value = null // the offline notice takes its place
           })
           window.clearTimeout(this.nekoRetry)
           break
@@ -529,6 +642,7 @@ export class RoomStore {
         if (!this.paused.value && !this.kicked.value && this.neko.status === 'disconnected') {
           this.socket.send({ type: 'neko_token' })
         }
+        this.connectFiles()
         break
       case 'neko':
         window.clearTimeout(this.nekoRetry)
@@ -540,13 +654,14 @@ export class RoomStore {
             audioOnly: this.audioOnly.value,
             video: this.settings.value?.stream,
           })
-        }
+        } else if (this.filesOpen) this.neko.connect(msg.path, msg.token, { media: false })
         break
       case 'user_joined':
-      case 'user_updated':
+      case 'user_updated': {
+        const known = this.users.value.has(msg.user.key)
         batch(() => {
           this.users.value = new Map(this.users.value).set(msg.user.key, msg.user)
-          const avatarUrl = msg.user.avatarUrl || (msg.user.anonymous ? '/png/default_avatar_on_alpha.png' : '/png/default_avatar.png')
+          const avatarUrl = avatarOf(msg.user)
           if (this.chat.value.some((message) => message.author === msg.user.key && message.avatarUrl !== avatarUrl)) {
             this.chat.value = this.chat.value.map((message) => message.author === msg.user.key
               ? { ...message, avatarUrl }
@@ -554,23 +669,29 @@ export class RoomStore {
           }
           if (msg.user.key === this.selfKey.value) this.self.value = msg.user
         })
+        if (!known) this.emit('joined', msg.user)
         break
+      }
       case 'user_left': {
         const users = new Map(this.users.value)
+        const user = users.get(msg.key)
         users.delete(msg.key)
         this.users.value = users
         this.setUserTyping(msg.key, false)
+        if (user) this.emit('left', user)
         break
       }
       case 'chat':
         this.chat.value = [...this.chat.value, msg.message]
         this.setUserTyping(msg.message.author, false)
+        this.emit('message', msg.message)
         break
       case 'chat_sent':
         this.sending.delete(msg.ref)
         break
       case 'chat_edited':
         this.chat.value = this.chat.value.map((m) => (m.id === msg.id ? { ...m, body: msg.body, edited: true } : m))
+        if (this.chatEdit.value?.id === msg.id && this.chatEdit.value.saving) this.chatEdit.value = null
         break
       case 'chat_deleted':
         // Keep a "deleted" placeholder until the next welcome, as in CozyCast.
@@ -623,7 +744,9 @@ export class RoomStore {
           this.desktopFiles.value = this.desktopFiles.value.filter((f) => f.name !== msg.name)
           this.neko.requestFiles()
         }
-        this.fileActions.splice(at, 1)[0].done(msg.error)
+        const [answered] = this.fileActions.splice(at, 1)
+        this.refusals.delete(answered.ref)
+        answered.done(msg.error)
         break
       }
       case 'kicked':
@@ -634,14 +757,20 @@ export class RoomStore {
         if (msg.reason === 'session') void refreshMe().catch(() => {})
         break
       case 'neko_unavailable':
-        this.nekoUnavailable = msg.message
         if (!this.desktopOffline.value) this.error.value = msg.message
         this.retryNekoToken()
         break
-      case 'error':
-        this.error.value = msg.message
+      case 'error': {
+        const refused = msg.ref && this.refusals.get(msg.ref)
+        if (msg.ref && refused) {
+          this.refusals.delete(msg.ref)
+          refused(msg.message)
+          break
+        }
+        this.notify(msg.message)
         if (msg.ref) this.returnChat(msg.ref)
         break
+      }
     }
   }
 

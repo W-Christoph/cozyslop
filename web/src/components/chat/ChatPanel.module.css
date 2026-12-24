@@ -14,6 +14,3 @@
 .transparent:not(.idle):hover [data-chat-bubble], .transparent:not(.idle):focus-within [data-chat-bubble], .transparent:not(.idle):hover [data-chat-input], .transparent:not(.idle):focus-within [data-chat-input], .transparent [data-has-text='true'] { opacity: 1; transition: none; }
 .transparent:not(.idle):hover [data-chat-bubble], .transparent:not(.idle):focus-within [data-chat-bubble] { animation-duration: 0s; }
 @keyframes fadeout { from { opacity: 1; } to { opacity: 0; } }
-@media (max-width: 780px) and (orientation: portrait) {
-  .transparent [data-chat-bubble], .transparent [data-chat-input] { opacity: 1; animation: none; }
-}

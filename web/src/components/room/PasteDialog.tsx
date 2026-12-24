@@ -6,8 +6,9 @@ import styles from './PasteDialog.module.css'
 
 const PREVIEW_LENGTH = 2000
 
-export function PasteDialog({ text, onAccept, onCancel }: {
+export function PasteDialog({ text, remote, onAccept, onCancel }: {
   text: string
+  remote: boolean // still held
   onAccept: (dontAsk: boolean) => void
   onCancel: () => void
 }) {
@@ -17,11 +18,11 @@ export function PasteDialog({ text, onAccept, onCancel }: {
   const remaining = Math.max(0, characters.length - PREVIEW_LENGTH)
   useLayoutEffect(() => { form.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus() }, [])
   return <Modal title="Paste into the desktop?" size="sm" onClose={onCancel}>
-    <form ref={form} onSubmit={(e) => { e.preventDefault(); onAccept(dontAsk) }}
+    <form ref={form} onSubmit={(e) => { e.preventDefault(); if (remote) onAccept(dontAsk) }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault()
-          onAccept(dontAsk)
+          if (remote) onAccept(dontAsk)
         }
       }}>
       <p class={styles.notice}>Everyone in the room can see the desktop.</p>
@@ -31,9 +32,10 @@ export function PasteDialog({ text, onAccept, onCancel }: {
         <Checkbox checked={dontAsk} onChange={(e) => setDontAsk(e.currentTarget.checked)} />
         Don't ask again
       </label>
+      {!remote && <p class={styles.notice} role="alert">You no longer have the remote.</p>}
       <div class={styles.actions}>
         <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="primary">Paste</Button>
+        <Button type="submit" variant="primary" disabled={!remote}>Paste</Button>
       </div>
     </form>
   </Modal>

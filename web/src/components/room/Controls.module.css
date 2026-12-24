@@ -21,7 +21,8 @@
 /* The side groups are quieter than the playback buttons in the middle; a
    line under the picture marks what is switched on. */
 .quiet { background: transparent; }
-.fullscreen .quiet, .fullscreen .home { background: var(--color-overlay); }
+/* Dark in every theme, so their pictures are light in every theme. */
+.fullscreen .quiet, .fullscreen .home { background: var(--color-overlay); --icon-invert: none; }
 .on::after { content: ''; position: absolute; left: 25%; right: 25%; bottom: 1px; height: 2px; border-radius: 1px; background: var(--color-orange); }
 /* An upload running with the Files window closed: its progress as a line
    under the folder. */

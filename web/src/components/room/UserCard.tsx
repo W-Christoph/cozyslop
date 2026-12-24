@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { preferences } from '../../app/state'
+import { soundState } from '../../room/people'
 import { useRoomStore } from './RoomContext'
 import { userIdentity, type HoverName } from './UserHoverName'
 import surface from '../ui/RoomTooltipSurface.module.css'
@@ -10,7 +11,7 @@ export function UserCard({ hover }: { hover: HoverName | null }) {
   const card = useRef<HTMLDivElement>(null)
   const user = hover && store.users.value.get(hover.user.key)
   const remote = user && store.remoteHolder.value === user.key
-  const muted = user && preferences.value.showMuted && (user.muted ? (user.paused ? 'Stream paused' : 'Sound off') : user.listening && 'Listening, no picture')
+  const muted = user && preferences.value.showMuted && soundState(user)
   useLayoutEffect(() => {
     if (!hover || !card.current) return
     const clamp = () => {

@@ -1,14 +1,11 @@
 import { find } from 'linkifyjs'
-import type { ChatMessage, User } from '../../room/protocol'
+import { pingName } from '../../room/people'
+import type { ChatMessage } from '../../room/protocol'
 
 export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'ping'; text: string; target: string }
   | { type: 'url'; text: string; href: string }
-
-export function pingName(nickname: string): string {
-  return nickname.replace(/\s/g, '').toLowerCase()
-}
 
 // Linkify first: @ inside a URL or email must not become a mention.
 export function parseMessage(body: string): MessagePart[] {
@@ -36,10 +33,6 @@ export function parseMessage(body: string): MessagePart[] {
 export function pingCount(body: string, nickname: string): number {
   const target = pingName(nickname)
   return target ? parseMessage(body).filter((p) => p.type === 'ping' && p.target === target).length : 0
-}
-
-export function matchedPingNames(users: ReadonlyMap<string, User>): ReadonlySet<string> {
-  return new Set([...users.values()].map((user) => pingName(user.nickname)))
 }
 
 // A pause this long starts a new group, with its own time.

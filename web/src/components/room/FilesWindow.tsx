@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { Button, ButtonLink } from '../Button'
 import { Modal } from '../Modal'
 import { EmptyState } from '../ui/EmptyState'
@@ -21,6 +21,10 @@ export function FilesWindow({ onClose }: { onClose: () => void }) {
   const [confirming, setConfirming] = useState('') // the file asked about deleting
   const [busy, setBusy] = useState('') // the file being deleted or started
   const [failure, setFailure] = useState('')
+  useEffect(() => {
+    store.setFilesOpen(true)
+    return () => store.setFilesOpen(false)
+  }, [store])
   const files = store.desktopFiles.value
   const { state, progress, message } = store.desktopUpload.value
   const uploading = state === 'uploading'

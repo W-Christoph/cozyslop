@@ -6,6 +6,9 @@
 :where(.page) button:hover:not(:disabled):not(:where([role='dialog'] *)) { background: var(--color-button-accent); }
 /* The stream, the buttons and the user icons are not text: dragging over them selects nothing. */
 .videoWrapper { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; position: relative; -webkit-user-select: none; user-select: none; }
+/* Over the top of the stream, or of the chat in its place. */
+.notices { position: absolute; top: var(--space-2); left: 0; right: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); pointer-events: none; }
+.error { max-width: 100%; padding: var(--space-1) var(--space-3); border-radius: var(--radius); background: var(--color-orange); color: var(--color-on-orange); box-shadow: 0 0 6px var(--color-shadow); font-size: 0.9em; text-align: center; }
 .toolbar { flex-shrink: 0; transition: opacity 0.2s linear; }
 .fullscreen .toolbar { position: absolute; bottom: 0; width: 100%; z-index: 4; }
 .idle, .idle main, .idle main * { cursor: none; }
@@ -27,10 +30,13 @@
 .stage.noPeople { --people: 0px; }
 .stage.chatClosed { --side: 0px; }
 .stage .videoWrapper { display: contents; }
+/* Under the chat's bar, which has the way back to the stream. */
+.stage .notices { grid-area: chat; top: calc(var(--header-height) + var(--space-2)); }
 .stage .toolbar { grid-area: bar; min-width: 0; -webkit-user-select: none; user-select: none; }
 /* The chat view on a phone, upright or sideways: a bar, and the chat. */
 .phoneChat { flex-direction: column; }
 .phoneChat .videoWrapper { flex: none; }
+.phoneChat .notices { top: calc(100% + var(--space-2)); }
 @media (max-width: 780px) and (orientation: portrait) {
   .page { flex-direction: column; height: 100dvh; }
   .videoWrapper { flex: none; }

@@ -144,11 +144,12 @@ export type ServerMessage =
   | { type: 'restarting'; by: string }
   | { type: 'file_result'; action: 'delete' | 'play'; name: string; error: string } // error "" if it worked
   | { type: 'kicked'; reason: KickReason; bannedUntil?: number | null }
-  | { type: 'error'; message: string; ref?: number } // ref: of the chat_send that failed
+  | { type: 'error'; message: string; ref?: number } // ref: of the message that failed, if it had one
 
+// ref: this tab's own number for a message, named in the error if it fails.
 export type ClientMessage =
   | { type: 'chat_send'; body: string; ref: number }
-  | { type: 'chat_edit'; id: number; body: string }
+  | { type: 'chat_edit'; id: number; body: string; ref: number }
   | { type: 'chat_delete'; id: number }
   | { type: 'typing'; typing: boolean }
   | { type: 'activity'; active: boolean }
@@ -156,10 +157,10 @@ export type ClientMessage =
   | { type: 'watching'; watching: boolean } // for the watchlog: the stream runs here, with its picture and sound
   | { type: 'whisper'; to: string; body: string }
   | { type: 'remote_reset' }
-  | { type: 'restart' }
+  | { type: 'restart'; ref: number }
   | { type: 'neko_token' }
   | { type: 'preview' } // a still of the desktop, for the chat view while paused
-  | { type: 'file_delete' | 'file_play'; name: string } // a file in the desktop's Downloads
+  | { type: 'file_delete' | 'file_play'; name: string; ref: number } // a file in the desktop's Downloads
   | { type: 'watch_mark'; mark: WatchMark } // whether the episode playing is marked for me when it ends
   | { type: 'watch_answer'; id: number; checked: boolean } // whether I watched it
   | { type: 'watch_earlier'; id: number; earlier: boolean } // mark the earlier episodes I have not marked too, with my yes

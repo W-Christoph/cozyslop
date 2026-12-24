@@ -1,3 +1,4 @@
+import { useEffect } from 'preact/hooks'
 import { useRoomStore } from './RoomContext'
 import styles from './DesktopUpload.module.css'
 
@@ -13,6 +14,23 @@ export function DesktopUploadStatus() {
       {state === 'uploading' && <button type="button" onClick={() => store.cancelDesktopUpload()}>Cancel</button>}
     </div>
   )
+}
+
+// A file dropped beside what accepts it would open in place of the room.
+export function useDropGuard() {
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'none'
+    }
+    document.addEventListener('dragover', guard)
+    document.addEventListener('drop', guard)
+    return () => {
+      document.removeEventListener('dragover', guard)
+      document.removeEventListener('drop', guard)
+    }
+  }, [])
 }
 
 // Props for an element that accepts files dropped onto it.

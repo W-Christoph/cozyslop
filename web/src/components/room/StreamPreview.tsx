@@ -1,11 +1,15 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import { preferences } from '../../app/state'
+import type { RoomStore } from '../../room/store'
 import { useRoomStore } from './RoomContext'
 import { RoomTooltip } from './RoomTooltip'
 import styles from './StreamPreview.module.css'
 
 // A frame grabbed longer ago than this is not the stream going away.
 const SHRINK_FRESH_MS = 1_500
+
+export const hasPreview = (store: RoomStore) => preferences.value.streamPreview > 0
+  && (store.paused.value || store.audioOnly.value) && !store.desktopOffline.value && store.server.value === 'connected'
 
 // A small still of the desktop in the chat view while there is no picture
 // (paused, or sound only), asked for every few seconds
@@ -17,7 +21,7 @@ export function StreamPreview({ class: className }: { class?: string }) {
   const store = useRoomStore()
   const button = useRef<HTMLButtonElement>(null)
   const every = preferences.value.streamPreview
-  const on = every > 0 && (store.paused.value || store.audioOnly.value) && !store.desktopOffline.value && store.server.value === 'connected'
+  const on = hasPreview(store)
   useLayoutEffect(() => {
     const from = store.lastPicture
     store.lastPicture = null

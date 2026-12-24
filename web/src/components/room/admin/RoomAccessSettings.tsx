@@ -17,10 +17,9 @@ const defaults = [
   ['defaultImage', 'Post images in chat', 'Pictures, videos and screenshots.'],
   ['defaultUpload', 'Upload files to the desktop', "Also lets them download from the desktop's Downloads folder."],
 ] as const satisfies readonly (readonly [keyof RoomSettings, string, string])[]
-const fields = ['access', 'hidden', 'remoteOwnership', ...defaults.map(([key]) => key)] as const
 
 export function RoomAccessSettings() {
-  const { draft, change, save, busy, error, message } = useRoomSettingsForm(fields)
+  const { draft, change, save, busy, error, message } = useRoomSettingsForm()
   if (!draft) return <Spinner label="Loading room settings…" />
   return (
     <form onSubmit={(e) => { e.preventDefault(); void save() }}>

@@ -31,7 +31,7 @@ export function NetworkNotice() {
   const [title, detail] = notice ? text(notice, audioOnly) : []
   const changed = notice?.kind === 'tcp' || notice?.kind === 'buffer'
   return (
-    <div class={styles.place} role="status">
+    <div role="status">
       {notice && <div class={styles.notice} key={title}>
         <Icon name="activity" class={styles.icon} />
         <div class={styles.text}>

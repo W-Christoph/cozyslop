@@ -317,8 +317,10 @@ status, rights, room settings, remote ownership, moderation and per-tab neko
 tokens.
 A tab sends a chat message as `{"type":"chat_send","body":"…","ref":7}`;
 `ref` is its own number for it (optional). Once the message is in the chat
-the tab gets `{"type":"chat_sent","ref":7}`; if it was refused, an `error`
-message with that `ref`.
+the tab gets `{"type":"chat_sent","ref":7}`. Any other message can have a
+`ref` too: whatever is refused is answered with an `error` message that names
+the `ref` it had. The web app sends one with `chat_edit`, `restart`,
+`file_delete` and `file_play`, to say what went wrong where it was asked for.
 A tab sends `{"type":"muted","muted":…,"paused":…,"listening":…}`:
 `paused` (only with `muted`) means the stream is paused, `listening` (only
 without `muted`) that the sound plays without the picture. A user is muted

@@ -5,7 +5,8 @@ import { createServer } from 'vite'
 // Exercise component handlers and effect cleanup with browser APIs supplied
 // by each fixture, using the same Vite transform as the other Node tests.
 const mocks = {
-  'preact/compat': `export const createPortal = (node, container) => { globalThis.frontendFixture.portal = container; return node }`,
+  'preact/compat': `export const createPortal = (node, container) => { globalThis.frontendFixture.portal = container; return node }
+    export const memo = (component) => component`,
   'preact-iso': `
     export function LocationProvider() {}; export function Route() {}; export function Router() {}
     export const useLocation = () => globalThis.frontendFixture.location
@@ -197,12 +198,13 @@ for (const editing of [false, true]) {
     const self = { key: 'u:1', nickname: 'Alice', anonymous: false }
     f.me = self
     f.store = {
-      server: { value: 'connected' }, error: { value: null }, self: { value: self }, selfKey: { value: self.key },
+      server: { value: 'connected' }, notice: { value: null }, self: { value: self }, selfKey: { value: self.key },
       users: { value: new Map([self, { key: 'u:2', nickname: 'B ob' }, { key: 'u:3', nickname: 'Cora' }].map((user) => [user.key, user])) },
       rights: { value: { image: false } }, chat: { value: [] }, chatDraft: { value: '', peek() { return this.value } }, setTyping() {},
-      sendChat: (text) => sent.push(text), editChat: (_, text) => sent.push(text),
+      sendChat: (text) => sent.push(text), chatEdit: { value: { id: 1, body: '', saving: false, error: '' } },
+      writeEdit(body) { this.chatEdit.value = { ...this.chatEdit.value, body } }, saveEdit() { sent.push(this.chatEdit.value.body) },
     }
-    const doc = { activeElement: null, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name) }
+    const doc = { activeElement: null, querySelector: () => null, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name) }
     const ta = {
       value: '', selectionStart: 0, selectionEnd: 0, style: {}, scrollHeight: 18,
       focus() { doc.activeElement = ta },
@@ -210,7 +212,7 @@ for (const editing of [false, true]) {
     }
     f.elements = { textarea: ta }
     globals(t, { document: doc, window: { setTimeout, clearTimeout } })
-    const props = editing ? { message: { id: 1, body: '' }, onClose() {} } : { inputRef: { current: ta }, onEdit() {} }
+    const props = editing ? { message: { id: 1, body: '' } } : { inputRef: { current: ta }, onEdit() {} }
     const Component = editing ? MessageEditor : ChatInput
     let tree, input, popup
     const render = () => {
@@ -354,7 +356,7 @@ test('the chat view starts each day with a line, and only it', (t) => {
   globals(t, { window: new EventTarget(), ResizeObserver: class { observe() {} disconnect() {} } })
   const at = (day, minute) => new Date(2026, 0, day, 13, minute).getTime()
   const chat = [at(1, 5), at(1, 6), at(2, 5)].map((time, i) => ({ id: i + 1, author: 'u:2', nickname: 'Bob', type: 'text', body: 'Hi', time }))
-  f.store = { chat: { value: chat }, joined: { value: null }, away: { value: null } }
+  f.store = { chat: { value: chat }, joined: { value: null }, away: { value: null }, users: { value: new Map() }, on: () => () => {} }
   f.preferences = { chatStyle: 'modern' }
   const days = (wide) => nodes(f.render(MessageList, { lines: [], editing: null, wide })).filter((n) => n.props?.role === 'separator').map((n) => n.props.children.props.children)
   assert.deepEqual(days(true), ['Thursday, January 1, 2026', 'Friday, January 2, 2026'])
@@ -524,12 +526,25 @@ test('anonymous identities use one spelling, including messages after the author
   assert.equal(userIdentity(user), 'Anon(abcd)')
   assert.equal(userIdentity(user.key), userIdentity(user))
   assert.equal(userIdentity({ key: 'u:1', anonymous: false, username: 'alice' }), 'alice')
-  f.store = { selfKey: { value: 'u:1' }, users: { value: new Map() }, rights: { value: { admin: false } } }
-  f.preferences = { chatStyle: 'modern', chatAvatars: false }
   const message = { id: 1, author: user.key, anonymous: true, nickname: 'Guest', type: 'text', body: 'Hello', time: 0 }
-  const node = f.render(MessageGroup, { messages: [message], editing: null })
+  const node = f.render(MessageGroup, groupProps(t, f, message, { users: new Map(), preferences: { chatStyle: 'modern', chatAvatars: false } }))
   assert.ok(nodes(node).find((n) => n.props?.title === userIdentity(user)))
 })
+
+// What MessageList hands to the group of one message. It has a fixture of its
+// own: the one passed renders the group.
+function groupProps(t, f, message, { users, preferences }) {
+  globals(t, { window: new EventTarget(), ResizeObserver: class { observe() {} disconnect() {} } })
+  f.store = { chat: { value: [message] }, selfKey: { value: 'u:1' }, users: { value: users }, rights: { value: { admin: false } }, server: { value: 'connected' }, on: () => () => {} }
+  f.preferences = preferences
+  const list = fixture(t)
+  Object.assign(list, { store: f.store, preferences })
+  const group = nodes(list.render(MessageList, { lines: [], editing: null })).find((n) => n.type === MessageGroup)
+  list.unmount()
+  list.unmount = () => {}
+  globalThis.frontendFixture = f
+  return group.props
+}
 
 test('compact splits consecutive messages and repeats each message name and timestamp', (t) => {
   const f = fixture(t)
@@ -541,7 +556,7 @@ test('compact splits consecutive messages and repeats each message name and time
   ]
   const store = {
     chat: { value: messages }, selfKey: { value: 'u:1' },
-    users: { value: new Map([['u:2', { username: 'bob' }]]) }, rights: { value: { admin: false } },
+    users: { value: new Map([['u:2', { username: 'bob' }]]) }, rights: { value: { admin: false } }, server: { value: 'connected' }, on: () => () => {},
   }
   f.store = store
   const props = { lines: [{ id: 'join', after: 2, body: 'Pixel joined', time: messages[1].time }], editing: null }
@@ -571,21 +586,21 @@ test('compact splits consecutive messages and repeats each message name and time
 test('chat keeps message avatars after the author leaves and display preferences change', (t) => {
   const f = fixture(t)
   const message = { id: 1, author: 'u:2', nickname: 'Bob', nameColor: '#4aa', type: 'text', body: 'Hello', time: 0, avatarUrl: '/media/avatars/bob.png' }
-  f.store = { selfKey: { value: 'u:1' }, users: { value: new Map([['u:2', { username: 'bob', avatarUrl: message.avatarUrl }]]) }, rights: { value: { admin: false } } }
-  f.preferences = { chatStyle: 'modern', chatAvatars: true }
-  const render = () => f.render(MessageGroup, { messages: [message], editing: null })
+  let users = new Map([['u:2', { username: 'bob', avatarUrl: message.avatarUrl }]])
+  const preferences = { chatStyle: 'modern', chatAvatars: true }
+  const render = () => f.render(MessageGroup, groupProps(t, f, message, { users, preferences }))
   assert.equal(named(render(), 'ChatAvatar').props.url, message.avatarUrl)
-  f.store.users.value = new Map()
+  users = new Map()
   assert.equal(named(render(), 'ChatAvatar').props.url, message.avatarUrl)
-  f.preferences.chatStyle = 'compact'
+  preferences.chatStyle = 'compact'
   assert.equal(named(render(), 'ChatAvatar'), undefined)
-  f.preferences.chatStyle = 'classic'
+  preferences.chatStyle = 'classic'
   assert.equal(named(render(), 'ChatAvatar').props.url, message.avatarUrl)
-  f.preferences.manualLoadMedia = true
+  preferences.manualLoadMedia = true
   assert.equal(named(render(), 'ChatAvatar').props.url, undefined)
-  f.preferences.manualLoadMedia = false
+  preferences.manualLoadMedia = false
   assert.equal(named(render(), 'ChatAvatar').props.url, message.avatarUrl)
-  f.store.users.value = new Map([['u:2', { username: 'bob', avatarUrl: '/media/avatars/new.png' }]])
+  users = new Map([['u:2', { username: 'bob', avatarUrl: '/media/avatars/new.png' }]])
   assert.equal(named(render(), 'ChatAvatar').props.url, '/media/avatars/new.png', 'online profile updates override the message avatar')
 })
 
@@ -641,7 +656,7 @@ test('a completed avatar crop is applied once', (t) => {
 test('image and video previews follow their message and close when it disappears', (t) => {
   const f = fixture(t)
   globals(t, { document: new EventTarget() })
-  f.store = { chat: { value: [] }, setTyping() {} }
+  f.store = { chat: { value: [] }, editing: { value: null }, setTyping() {} }
   const render = () => f.render(ChatPanel, {})
   for (const type of ['image', 'video']) {
     for (const change of ['delete', 'remove media', 'remove message']) {
@@ -677,10 +692,10 @@ test('own verified flag is editable while account lockout controls remain disabl
 
 test('media clicks select the message ID and the modal reads its current URL', (t) => {
   const f = fixture(t), opened = []
-  f.store = { selfKey: { value: 'u:1' }, users: { value: new Map() }, rights: { value: { admin: false } } }
+  f.store = { selfKey: { value: 'u:1' }, rights: { value: { admin: false } }, server: { value: 'connected' } }
   for (const type of ['image', 'video']) {
     const message = { id: 7, author: 'u:2', type, mediaUrl: '/media/chat/current', time: 0 }
-    const node = f.render(MessageGroup, { messages: [message], editing: null, onMedia: (id) => opened.push(id) })
+    const node = f.render(MessageGroup, { messages: [message], look: {}, editing: null, onMedia: (id) => opened.push(id) })
     named(node, 'InlineMedia').props.onOpen({ type, url: '/stale-url' })
   }
   assert.deepEqual(opened, [7, 7])
@@ -893,10 +908,10 @@ function desktop(t) {
   const neko = new NekoClient(), sent = []
   neko.sessionId = neko.hostId = 'self'
   neko.channel = { readyState: 'open', send(buffer) { const v = new DataView(buffer); sent.push([v.getUint8(0), v.getUint32(3)]) } }
-  f.store = { neko, video: { value: 'disconnected' }, isHost: { value: true }, paused: { value: false } }
+  f.store = { neko, video: { value: 'disconnected' }, isHost: { value: true }, paused: { value: false }, blocked: { value: false } }
   const overlay = new Element()
   f.elements = { div: overlay }
-  f.render(RemoteScreen, { mobile: false, pointer: { current: null }, video: { current: null }, onPlaybackBlocked() {} })
+  f.render(RemoteScreen, { mobile: false, pointer: { current: null }, video: { current: null } })
   const on = (target) => (e) => {
     Object.defineProperty(e, 'target', { value: target })
     document.dispatchEvent(e)
@@ -1095,9 +1110,9 @@ test('the video area keeps one loading indicator through session, server and des
     neko: { screen: { width: 1280, height: 720 } }, rights: { value: { upload: false } },
     paused: { value: false }, restarting: { value: null }, error: { value: null },
     server: { value: 'connecting' }, video: { value: 'disconnected' }, audioOnly: { value: false },
-    desktopOffline: { value: false },
+    desktopOffline: { value: false }, blocked: { value: false }, listening: { value: false },
   }
-  const render = (disconnected = false) => f.render(VideoArea, { disconnected, error: '', fullscreen: false })
+  const render = (disconnected = false) => f.render(VideoArea, { disconnected })
   const status = (node) => nodes(node).filter((n) => n.props?.role === 'status')
   const initial = status(render())
   assert.equal(initial.length, 1)
@@ -1120,6 +1135,11 @@ test('the video area keeps one loading indicator through session, server and des
   f.store.desktopOffline.value = false
   f.store.video.value = 'connected'
   assert.equal(status(render()).length, 0)
+  f.store.audioOnly.value = true
+  assert.match(status(render())[0].props.children[2].props.children, /Turn it back on in Settings/)
+  f.store.listening.value = true
+  assert.equal(status(render())[0].props.children[2].props.children, 'Press Play to watch.')
+  f.store.audioOnly.value = false
   f.store.server.value = 'connecting'
   f.store.error.value = 'Server unreachable'
   const reconnect = status(render(true))[0]
@@ -1585,7 +1605,9 @@ test('clipboard confirmation cancels, preserves the full text, and only a curren
   assert.deepEqual(pasted, [text, 'immediate'])
   f.preferences.askBeforePaste = true
   render().requestPaste('lost host')
+  assert.equal(render().dialog.props.remote, true)
   f.store.isHost.value = false
+  assert.equal(render().dialog.props.remote, false)
   render().dialog.props.onAccept(true)
   render().requestPaste('viewer')
   assert.deepEqual(pasted, [text, 'immediate'])
@@ -1597,7 +1619,7 @@ test('paste preview preserves whitespace and counts Unicode characters without t
   const prefix = ' \t\n', text = prefix + '😀'.repeat(2100)
   let focused = 0
   f.elements = { form: { querySelector: () => ({ focus: () => focused++ }) } }
-  const props = { text, onAccept: value => accepted.push(value), onCancel() {} }
+  const props = { text, remote: true, onAccept: value => accepted.push(value), onCancel() {} }
   const render = () => f.render(PasteDialog, props)
   const tree = render()
   assert.equal(named(tree, 'Modal').props.title, 'Paste into the desktop?')
@@ -1605,6 +1627,12 @@ test('paste preview preserves whitespace and counts Unicode characters without t
   assert(nodes(tree).some(n => Array.isArray(n.props?.children) && n.props.children.includes(103)))
   assert.equal(focused, 1)
   named(tree, 'Checkbox').props.onChange({ currentTarget: { checked: true } })
+  nodes(render()).find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
+  assert.deepEqual(accepted, [true])
+  assert.equal(button(render(), 'Paste').props.disabled, false)
+  props.remote = false
+  assert.equal(button(render(), 'Paste').props.disabled, true)
+  assert(nodes(render()).some(n => n.props?.children === 'You no longer have the remote.'))
   nodes(render()).find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
   assert.deepEqual(accepted, [true])
 })

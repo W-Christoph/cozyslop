@@ -12,7 +12,8 @@
 #   docker compose --profile room-default create --build room-default
 #
 # The second line builds the room and creates its container without starting
-# it. A room that runs already keeps running until it is stopped.
+# it. Stop a running room first: if its image or settings changed, this
+# replaces it and leaves it stopped (./cozycast.sh start skips a running one).
 
 services:
   server:

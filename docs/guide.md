@@ -89,7 +89,8 @@ notes in that file when a room is already running).
 
 In between: with `compose.room-on-demand.yaml` the server's room stays
 stopped until an admin starts it under Admin > Rooms, where it can be
-stopped again. The server then reaches Docker through a proxy that only
+stopped again. `./cozycast.sh start` and `update` leave that room alone while
+it runs: for a new image or settings, stop it first. The server then reaches Docker through a proxy that only
 lets it list containers and start, stop or restart one; the steps are in
 that file, and `./cozycast.sh setup` offers all three.
 

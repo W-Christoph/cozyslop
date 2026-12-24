@@ -229,6 +229,27 @@ drop_old_room() {
   done
 }
 
+# Creates the room that runs on demand, without starting it: that is the
+# admin's button. Compose would replace a running room whose image or
+# settings changed and leave the new one stopped, so a running one is left
+# alone. The button starts the container there is: only a "start" while the
+# room is stopped gives it the new ones.
+create_room() {
+  local id
+  if [ -n "$(room_running)" ]; then
+    if [[ $(docker compose --profile room-default create --dry-run room-default 2>&1) == *Recreate* ]]; then
+      echo "The server's own room is running and was left as it is. For its new image or settings,"
+      echo "stop it under Admin > Rooms and run \"$0 start\" again, then start it there."
+    fi
+    return
+  fi
+  # The image it had, for prune_images: it may be from an earlier update.
+  for id in $(docker compose --profile room-default ps -aq room-default); do
+    OLD_IMAGES+=("$(docker inspect -f '{{.Image}}' "$id")")
+  done
+  docker compose --profile room-default create room-default
+}
+
 ask() { # ask <question> <default>
   local answer
   read -r -p "$1 [$2]: " answer || true
@@ -355,9 +376,7 @@ start() {
   if on_demand; then drop_old_room; fi
   docker compose up -d
   if on_demand; then
-    # Created, not started: that is the admin's button. A room that runs is
-    # left running.
-    docker compose --profile room-default create room-default
+    create_room
     echo "The server's own room is started and stopped under Admin > Rooms."
   fi
   prune_images

@@ -3,16 +3,16 @@ import { useEffect, useState } from 'preact/hooks'
 import type { CoverBox } from '../../app/state'
 import { createSubtitleTracker } from './subtitleTracking'
 
-type Detection = { boxes: (CoverBox | null)[]; failed: boolean; milliseconds: number }
+type Detection = { boxes: (CoverBox | null)[]; failed: boolean }
 
 // One worker for both boxes, no queued frames, configurable sampling. Pixel
 // extraction stays on the UI thread; connected-component analysis does not.
 export function useSubtitleDetection(video: RefObject<HTMLVideoElement | null>, boxes: CoverBox[], enabled: boolean, stream: MediaStream | null, interval = 50) {
   const sampleInterval = Number.isFinite(interval) ? Math.max(25, Math.min(250, interval)) : 50
-  const [result, setResult] = useState<Detection>({ boxes: [], failed: false, milliseconds: 0 })
+  const [result, setResult] = useState<Detection>({ boxes: [], failed: false })
   const coordinates = JSON.stringify(boxes)
   useEffect(() => {
-    setResult({ boxes: [], failed: false, milliseconds: 0 })
+    setResult({ boxes: [], failed: false })
     if (!enabled || !stream) return
     let worker: Worker | undefined
     let timer = 0, watchdog = 0, stopped = false
@@ -22,7 +22,7 @@ export function useSubtitleDetection(video: RefObject<HTMLVideoElement | null>, 
       stopped = true
       clearTimeout(timer); clearTimeout(watchdog)
       worker?.terminate()
-      setResult({ boxes: [], failed: true, milliseconds: 0 })
+      setResult({ boxes: [], failed: true })
     }
     let trackers = boxes.map(() => createSubtitleTracker())
     let started = 0
@@ -31,7 +31,7 @@ export function useSubtitleDetection(video: RefObject<HTMLVideoElement | null>, 
       const el = video.current
       if (document.hidden || !el || el.paused || el.readyState < 2 || !el.videoWidth || !el.getBoundingClientRect().width) {
         trackers = boxes.map(() => createSubtitleTracker())
-        setResult({ boxes: [], failed: false, milliseconds: 0 })
+        setResult({ boxes: [], failed: false })
         timer = window.setTimeout(sample, 250)
         return
       }
@@ -52,12 +52,12 @@ export function useSubtitleDetection(video: RefObject<HTMLVideoElement | null>, 
     try {
       worker = new Worker(new URL('./subtitleDetection.worker.ts', import.meta.url), { type: 'module' })
       worker.onerror = fail
-      worker.onmessage = (event: MessageEvent<{ boxes: (CoverBox | null)[]; milliseconds: number }>) => {
+      worker.onmessage = (event: MessageEvent<{ boxes: (CoverBox | null)[] }>) => {
         if (stopped) return
         clearTimeout(watchdog)
         const now = performance.now()
         const tracked = event.data.boxes.map((box, i) => trackers[i].update(box, now))
-        setResult({ boxes: tracked, failed: false, milliseconds: event.data.milliseconds })
+        setResult({ boxes: tracked, failed: false })
         // Slow devices automatically get fewer samples; never build a backlog.
         const elapsed = performance.now() - started
         timer = window.setTimeout(sample, Math.max(sampleInterval - elapsed, elapsed * 4))

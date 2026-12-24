@@ -1,0 +1,10 @@
+# The build context of server/Dockerfile and node/Dockerfile: the sources
+# they copy and nothing else, so that no .env, export, desktop data or git
+# history gets into a build. (worker/ is a context of its own.)
+*
+!server
+!web
+**/node_modules
+server/webui/dist
+**/.env*
+**/*.tar.gz*

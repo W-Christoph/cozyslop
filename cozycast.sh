@@ -206,7 +206,8 @@ room_swap() {
 
 # The rooms' networks are closed to this machine too (compose.yaml), which
 # Docker can do since version 28. With an older one a room still reaches
-# what listens on this machine, though nothing beyond it.
+# what listens on this machine, though nothing beyond it. Everything that
+# may create the networks calls this first.
 room_gateway() {
   local version
   [ -z "${ROOM_GATEWAY:-}" ] || return 0
@@ -500,6 +501,7 @@ export_room() {
   home=$(room_home)
   [ -n "$home" ] || die "This checkout has no room desktop yet."
   [ ! -e "$file" ] || die "$file exists already: move it away, or name another file."
+  room_gateway
   service=$(room_service)
   running=$(room_running)
   if [ -n "$running" ]; then
@@ -530,6 +532,7 @@ import_room() {
   # must not replace a desktop by half of one.
   first=$(tar -tzf "$file" | sed -n 1p) || die "$file is damaged or cut off: copy it over again."
   [ "$first" = ./ ] || die "$file is not a room export (\"$0 export-room\" makes one)."
+  room_gateway
   [ -f .env ] || [ -f .env.node ] || echo "Not a server (no .env): importing for a room that runs for a server elsewhere."
   home=$(room_home)
   if [ -n "$home" ]; then
@@ -564,6 +567,7 @@ export_server() {
   local file=${1:-cozycast-server.tar.gz}
   [ ! -e "$file" ] || die "$file exists already: move it away, or name another file."
   [ -n "$(volume server_compose server-data)" ] || die "This server has no data yet."
+  room_gateway
   # The server goes on running: its database is copied as of one moment.
   if ! (umask 077 && server_run export > "$file.part"); then
     rm -f "$file.part"
@@ -586,6 +590,7 @@ import_server() {
   [ -f "$file" ] || die "$file was not found."
   first=$(tar -tzf "$file" | sed -n 1p) || die "$file is damaged or cut off: copy it over again."
   [ "$first" = cozycast-server.json ] || die "$file is not a server export (\"$0 export-server\" makes one)."
+  room_gateway
   if [ -n "$(volume server_compose server-data)" ]; then
     sure "This replaces everything this server knows: its accounts, chat, room settings and pairings." || die "Nothing imported."
   fi

@@ -6,6 +6,11 @@
 # COZYCAST_IMPORT_HOME points at cozycast-export.tar.gz, an export of the
 # old CozyCast. A marker in the home folder makes sure an import never runs
 # twice, so the archive can stay in place.
+#
+# Root unpacks the archive, which only it may be able to read. Everything in
+# the home folder is written as the desktop's user (this script calls itself
+# for that): a link that user put there would otherwise have root write to,
+# and give them, files of the system.
 set -eu
 
 archive=${COZYCAST_IMPORT_HOME:-}
@@ -37,19 +42,27 @@ import_home() {
     # shellcheck disable=SC2086 # $parts is a list
     tar -xzf "$archive" -C "$tmp/data" --no-same-owner --no-same-permissions $parts
 
+    # Files of a manual copy may still be root's. chown -R does not follow
+    # links.
+    chown -R "$USER:$USER" "$tmp" "$home"
+    setpriv --reuid "$USER" --regid "$USER" --init-groups "$0" into-home "$tmp/data"
+}
+
+# into_home copies the unpacked archive $1 into the home folder.
+into_home() {
     files=0
-    if [ -d "$tmp/data/home" ]; then
+    if [ -d "$1/home" ]; then
         # Existing files with the same name are kept (e.g. after a manual copy).
-        cp -Rn "$tmp/data/home/." "$home/"
-        files=$(find "$tmp/data/home" -type f | wc -l)
+        cp -Rn "$1/home/." "$home/"
+        files=$(find "$1/home" -type f | wc -l)
     fi
-    if [ -d "$tmp/data/firefox-profile" ]; then
+    if [ -d "$1/firefox-profile" ]; then
         # Build the new profile next to the current one and swap them at the
         # end, so a failed copy leaves the current profile as it was.
         new="$profile.import"
         rm -rf "$new"
         mkdir -p "${profile%/*}"
-        cp -R "$tmp/data/firefox-profile" "$new"
+        cp -R "$1/firefox-profile" "$new"
         # A profile from another machine must not look locked.
         rm -f "$new/lock" "$new/.parentlock"
         # Exports copy the profile while the old Firefox runs, so there is
@@ -63,9 +76,14 @@ import_home() {
         mv "$new" "$profile"
         echo "import-home: imported the Firefox profile"
     fi
-    chown -R "$USER:$USER" "$home"
+    date -u > "$marker"
     echo "import-home: imported $files files into $home"
 }
+
+if [ "${1:-}" = into-home ]; then
+    into_home "$2"
+    exit
+fi
 
 if [ -n "$archive" ] && [ -f "$archive" ] && [ ! -e "$marker" ]; then
     # Run the import on its own, not as an `if` condition: there, set -e is
@@ -75,11 +93,7 @@ if [ -n "$archive" ] && [ -f "$archive" ] && [ ! -e "$marker" ]; then
     status=$?
     set -e
     case $status in
-        0)
-            date -u > "$marker"
-            chown "$USER:$USER" "$marker"
-            ;;
-        3) ;;
+        0 | 3) ;;
         *) echo "import-home: import failed; starting without it (it is tried again on the next start)" >&2 ;;
     esac
 fi

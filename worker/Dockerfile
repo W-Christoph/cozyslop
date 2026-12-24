@@ -56,13 +56,14 @@ RUN sed -i \
 COPY --chmod=0644 xfce/xfwm4.xml /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
 
 COPY --from=firefox /usr/lib/firefox /usr/lib/firefox
-# Downloads is a volume; creating it here gives fresh volumes the right owner.
+# The home folder is a volume; what is in it here, and whose it is, a fresh
+# volume starts with.
 RUN ln -s /usr/lib/firefox/firefox /usr/bin/firefox && \
     install -d -o cozycast -g cozycast /home/cozycast/Downloads /home/cozycast/.mozilla \
         /home/cozycast/.mozilla/firefox /home/cozycast/.mozilla/firefox/profile.default
 COPY --chown=cozycast:cozycast --chmod=0644 firefox/profiles.ini /home/cozycast/.mozilla/firefox/profiles.ini
 
-# Explicit modes: Firefox runs as neko and must be able to read these,
+# Explicit modes: Firefox runs as cozycast and must be able to read these,
 # whatever permissions the files have in the checkout.
 COPY --chmod=0644 firefox/mozilla.cfg /usr/lib/firefox/mozilla.cfg
 COPY --chmod=0644 firefox/autoconfig.js /usr/lib/firefox/defaults/pref/autoconfig.js

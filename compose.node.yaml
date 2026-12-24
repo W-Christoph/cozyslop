@@ -96,8 +96,8 @@ services:
       COZYCAST_STREAM_BITRATES: ${STREAM_BITRATES:-500 1000 1500 2500 4000 6000 8000}
       COZYCAST_STREAM_SCALES: ${STREAM_SCALES:-100 75 67 50}
       NEKO_CAPTURE_VIDEO_SHOW_POINTER: "true"
-      # Viewers' media through the server comes in step 5 of
-      # docs/home-hosting.md; until then the room has no media setup here.
+      # Viewers' media comes through the server: its address and the port to
+      # use are in the agent's file too (docs/home-hosting.md).
     volumes:
       - room-env:/run/cozycast:ro
       - home:/home/cozycast

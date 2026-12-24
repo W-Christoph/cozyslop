@@ -5,6 +5,8 @@ web/node_modules/
 server/webui/dist/*
 !server/webui/dist/.gitkeep
 import/
-cozycast-room.tar.gz
+# What export-room and export-server write, unfinished too: logins and keys.
+*.tar.gz
+*.tar.gz.part
 # Pictures of the UI made by `npm run snapshots` in web/
 /snapshots/

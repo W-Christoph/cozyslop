@@ -40,7 +40,7 @@ stream_pipelines() {
     case " $bitrates " in *" $bitrate "*) ;; *) bitrates="$bitrates $bitrate" ;; esac
     case " $scales " in *" $scale "*) ;; *) scales="$scales $scale" ;; esac
     case " $presets " in *" $preset "*) ;; *) presets="$presets $preset" ;; esac
-    preferred=${COZYCAST_STREAM_DEFAULT:-b$bitrate-s$scale-$preset}
+    preferred=b$bitrate-s$scale-$preset
 
     ids="" json="" first="" found=""
     for b in $bitrates; do
@@ -109,13 +109,15 @@ unset COZYCAST_NEKO_SECRET COZYCAST_NEKO_TOKEN
 
 /usr/local/bin/cozycast-import-home
 
+# As the desktop's user, not root: a link that user put in the folder would
+# otherwise have root rewrite, and give them, files of the system.
 home=/home/$USER
 if [ -d "$home/.config" ]; then
-    grep -rIl '/home/neko' "$home/.config" 2>/dev/null | while IFS= read -r file; do
-        # sed -i writes a new file: give it back to the desktop's user.
-        sed -i "s|/home/neko|$home|g" "$file"
-        chown "$USER:$USER" "$file"
-    done
+    # shellcheck disable=SC2016 # expanded by the inner shell
+    setpriv --reuid "$USER" --regid "$USER" --init-groups sh -c '
+        grep -rIl /home/neko "$1/.config" 2>/dev/null | while IFS= read -r file; do
+            sed -i "s|/home/neko|$1|g" "$file" || true
+        done' sh "$home"
 fi
 
 display=${DISPLAY:-:99}

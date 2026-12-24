@@ -1250,6 +1250,7 @@ async function authFixture(t) {
   }
   globals(t, {
     document,
+    window: new EventTarget(),
     localStorage: { getItem() { return null }, setItem() {} },
     BroadcastChannel: Channel,
     fetch(path, init) {
@@ -1667,6 +1668,28 @@ test('paste confirmation defaults on and persists through the existing preferenc
   state.updatePreferences({ askBeforePaste: false })
   assert.equal(saved.at(-1)[0], 'preferences')
   assert.equal(saved.at(-1)[1].askBeforePaste, false)
+})
+
+test('two tabs keep each other\'s settings, and each its own volume', async (t) => {
+  const { state } = await authFixture(t)
+  let stored = JSON.stringify({ theme: 'dark', volume: 30 }), writes = 0
+  globalThis.localStorage.getItem = (key) => key === 'preferences' ? stored : null
+  globalThis.localStorage.setItem = (key, value) => { if (key === 'preferences') { stored = value; writes++ } }
+  // The other tab chose the theme after this one was opened.
+  state.updatePreferences({ chatScale: 120, volume: 80 })
+  assert.deepEqual(JSON.parse(stored), { theme: 'dark', volume: 80, chatScale: 120 })
+  assert.notEqual(state.preferences.value.theme, 'dark')
+  const change = (value, key = 'preferences') => {
+    stored = JSON.stringify(value)
+    window.dispatchEvent(Object.assign(new Event('storage'), { key }))
+  }
+  writes = 0
+  change({ theme: 'light', volume: 10, muted: true, chatScale: 120 })
+  const { theme, volume, muted, chatScale } = state.preferences.value
+  assert.deepEqual({ theme, volume, muted, chatScale }, { theme: 'light', volume: 80, muted: false, chatScale: 120 })
+  change({ theme: 'dark' }, 'something else')
+  assert.equal(state.preferences.value.theme, 'light')
+  assert.equal(writes, 0, 'taking over writes nothing: two tabs would answer each other for ever')
 })
 
 test('desktop waits to forward Ctrl/Meta, preserving copy shortcuts and modifier-clicks', (t) => {

@@ -95,6 +95,8 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   the `RoomStore` (pass the store down as a prop or via a context created in
   the room page). Local UI state with hooks. Signals are read with `.value`
   in render.
+- **Preferences** change only through `updatePreferences`, which stores the
+  change alone, so that two tabs do not undo each other's.
 - **Server calls**: only through `api.ts`. `ApiError.message` is meant for
   users; show it as-is (`errorText`). Endpoints are documented in `docs/api.md`.
 - **Pages that stay open** ask again with `useRefresh` (every 30 s, and when

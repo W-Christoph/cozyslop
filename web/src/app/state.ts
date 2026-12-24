@@ -100,7 +100,8 @@ const defaultPreferences: Preferences = {
 
 const PREFS_KEY = 'preferences'
 
-function loadPreferences(): Preferences {
+// What was changed from the defaults.
+function storedPreferences(): Partial<Preferences> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}')
     const stored = parsed && typeof parsed === 'object' ? { ...parsed } as Record<string, unknown> : {}
@@ -112,9 +113,9 @@ function loadPreferences(): Preferences {
       delete stored.showIfMuted
     }
     if (typeof stored.chatWidth === 'string') stored.chatWidth = ({ wide: 130, wider: 170 } as Record<string, number>)[stored.chatWidth] ?? 100
-    return { ...defaultPreferences, ...stored }
+    return stored
   } catch {
-    return { ...defaultPreferences }
+    return {}
   }
 }
 
@@ -126,21 +127,27 @@ export const serverSettings = signal<ServerSettings>({
   sourceUrl: 'https://github.com/W-Christoph/cozyslop',
   watchlog: false,
 })
-export const preferences = signal<Preferences>(loadPreferences())
+export const preferences = signal<Preferences>({ ...defaultPreferences, ...storedPreferences() })
 
 // The room's window title part of the browser tab title, set by the room page.
 export const pageTitle = signal<string | null>(null)
 
 export function updatePreferences(change: Partial<Preferences>) {
   preferences.value = { ...preferences.value, ...change }
-}
-
-effect(() => {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(preferences.value))
+    // Only the change: another tab may have changed something else.
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...storedPreferences(), ...change }))
   } catch {
     // storage full or blocked: preferences just won't persist
   }
+}
+
+// What another tab changes counts here too, except for the volume: with two
+// rooms open, one can be quieter than the other.
+window.addEventListener('storage', (e) => {
+  if (e.key !== PREFS_KEY) return
+  const { volume, muted } = preferences.value
+  preferences.value = { ...defaultPreferences, ...storedPreferences(), volume, muted }
 })
 
 const lightScheme = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : undefined

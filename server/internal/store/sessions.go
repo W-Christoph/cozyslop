@@ -23,6 +23,17 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, userID int6
 	return err
 }
 
+// CreateLoginSession is CreateSession for an account as it was read when its
+// login was checked. ErrNotFound if it was disabled or got a new password
+// since: that ended its sessions, and this one must not come after.
+func (s *Store) CreateLoginSession(ctx context.Context, tokenHash []byte, u *User) error {
+	now := s.unix()
+	return s.execOne(ctx,
+		`INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at)
+		 SELECT ?, id, ?, ?, ? FROM users WHERE id = ? AND password_hash = ? AND disabled = 0`,
+		tokenHash, now, now+int64(SessionTTL.Seconds()), now, u.ID, u.PasswordHash)
+}
+
 // SessionUser returns the enabled user owning a valid session and slides
 // the session's expiry, reporting whether it was extended.
 func (s *Store) SessionUser(ctx context.Context, tokenHash []byte) (*User, bool, error) {
@@ -84,12 +95,16 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
 // CozyCast go too.
 func (s *Store) DeleteUserSessions(ctx context.Context, userID int64, keep []byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?", userID, keep); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM legacy_logins WHERE user_id = ?", userID)
-		return err
+		return deleteUserSessions(ctx, tx, userID, keep)
 	})
+}
+
+func deleteUserSessions(ctx context.Context, tx *sql.Tx, userID int64, keep []byte) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash IS NOT ?", userID, keep); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM legacy_logins WHERE user_id = ?", userID)
+	return err
 }
 
 func (s *Store) DeleteExpiredSessions(ctx context.Context) error {

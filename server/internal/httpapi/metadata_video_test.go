@@ -164,3 +164,16 @@ func TestStripDamagedVideo(t *testing.T) {
 		}
 	}
 }
+
+// A WebM of nothing but tiny elements would take ages to go through.
+func TestStripWebMManyElements(t *testing.T) {
+	old := maxWebMElements
+	maxWebMElements = 100
+	t.Cleanup(func() { maxWebMElements = old })
+	if err := stripVideo(uploadedFile(t, strings.Repeat("\xA3\x80", 100)), "webm"); err != nil {
+		t.Fatal("at the limit:", err)
+	}
+	if err := stripVideo(uploadedFile(t, strings.Repeat("\xA3\x80", 101)), "webm"); err != errUnsupportedMedia {
+		t.Fatal("over the limit:", err)
+	}
+}

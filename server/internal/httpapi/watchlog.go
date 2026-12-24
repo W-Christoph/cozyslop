@@ -58,6 +58,27 @@ func (s *Server) watchlogTarget(w http.ResponseWriter, r *http.Request) *store.U
 	return u
 }
 
+// watchlogAdmin reports whether an admin who takes part is asking, or
+// answers, with refusal if it is somebody else.
+func (s *Server) watchlogAdmin(w http.ResponseWriter, r *http.Request, refusal string) bool {
+	u := s.watchlogUser(w, r)
+	if u != nil && !u.Admin {
+		writeError(w, http.StatusForbidden, refusal)
+	}
+	return u != nil && u.Admin
+}
+
+// watchlogNames are the usernames of those shown on the watchlog, by id.
+func watchlogNames(users []*store.User) map[int64]string {
+	names := map[int64]string{}
+	for _, u := range users {
+		if !u.Disabled && !u.WatchlogOff {
+			names[u.ID] = u.Username
+		}
+	}
+	return names
+}
+
 // allowAniList limits how often an account makes the server ask AniList
 // (searches and added shows together), or answers 429.
 func (s *Server) allowAniList(w http.ResponseWriter, u *store.User) bool {
@@ -107,12 +128,7 @@ func (s *Server) getWatchlog(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	names := map[int64]string{}
-	for _, u := range users {
-		if !u.Disabled && !u.WatchlogOff {
-			names[u.ID] = u.Username
-		}
-	}
+	names := watchlogNames(users)
 	type person struct {
 		Username  string `json:"username"`
 		Nickname  string `json:"nickname"`
@@ -294,6 +310,7 @@ func (s *Server) addAnime(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
+	s.hub.ShowSaved(a)
 	writeJSON(w, http.StatusOK, a)
 }
 
@@ -368,15 +385,10 @@ func (s *Server) setAnimeAddress(w http.ResponseWriter, r *http.Request) {
 // deleteAnime takes a show off the watchlog, and off everyone's lists with
 // their progress. Admins only; everyone else takes it off their own list.
 func (s *Server) deleteAnime(w http.ResponseWriter, r *http.Request) {
-	u := s.watchlogUser(w, r)
-	if u == nil {
+	if !s.watchlogAdmin(w, r, "Only admins can remove a show for everyone.") {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if !u.Admin {
-		writeError(w, http.StatusForbidden, "Only admins can remove a show for everyone.")
-		return
-	}
 	err := s.watchlog.DeleteAnime(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "That show is not on the watchlog.")
@@ -393,12 +405,7 @@ func (s *Server) deleteAnime(w http.ResponseWriter, r *http.Request) {
 // Firefox are matched to shows only on those that are, and the room asks
 // about those not listed. Admins only, who change the list.
 func (s *Server) getSites(w http.ResponseWriter, r *http.Request) {
-	u := s.watchlogUser(w, r)
-	if u == nil {
-		return
-	}
-	if !u.Admin {
-		writeError(w, http.StatusForbidden, "Only admins can change the anime sites.")
+	if !s.watchlogAdmin(w, r, "Only admins can change the anime sites.") {
 		return
 	}
 	sites, err := s.watchlog.ListSites(r.Context())
@@ -412,12 +419,7 @@ func (s *Server) getSites(w http.ResponseWriter, r *http.Request) {
 // addSite makes a site an anime site, also one said not to be: a host, or
 // an address on it. Admins only; rooms add what someone says of a site.
 func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
-	u := s.watchlogUser(w, r)
-	if u == nil {
-		return
-	}
-	if !u.Admin {
-		writeError(w, http.StatusForbidden, "Only admins can change the anime sites.")
+	if !s.watchlogAdmin(w, r, "Only admins can change the anime sites.") {
 		return
 	}
 	var req struct {
@@ -441,12 +443,7 @@ func (s *Server) addSite(w http.ResponseWriter, r *http.Request) {
 // deleteSite forgets what was said of a site: a room asks again whether it
 // is an anime site, and meanwhile matches its pages to no show. Admins only.
 func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
-	u := s.watchlogUser(w, r)
-	if u == nil {
-		return
-	}
-	if !u.Admin {
-		writeError(w, http.StatusForbidden, "Only admins can change the anime sites.")
+	if !s.watchlogAdmin(w, r, "Only admins can change the anime sites.") {
 		return
 	}
 	err := s.watchlog.DeleteSite(r.Context(), r.PathValue("host"))
@@ -464,12 +461,7 @@ func (s *Server) deleteSite(w http.ResponseWriter, r *http.Request) {
 // deleteAlias forgets which show a name means, for one linked by mistake:
 // what plays under that name is matched anew. Admins only.
 func (s *Server) deleteAlias(w http.ResponseWriter, r *http.Request) {
-	u := s.watchlogUser(w, r)
-	if u == nil {
-		return
-	}
-	if !u.Admin {
-		writeError(w, http.StatusForbidden, "Only admins can unlink a name.")
+	if !s.watchlogAdmin(w, r, "Only admins can unlink a name.") {
 		return
 	}
 	err := s.watchlog.DeleteAlias(r.Context(), r.PathValue("alias"))
@@ -640,7 +632,7 @@ func (s *Server) setWith(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-const historyPage = 100 // entries
+const historyPage = 100 // entries, or a few more (see store.Watchlog.History)
 
 // getHistory is what you watched, latest first; with ?before=<unix s>, what
 // you watched before that.
@@ -663,12 +655,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	names := map[int64]string{}
-	for _, u := range users {
-		if !u.Disabled && !u.WatchlogOff {
-			names[u.ID] = u.Username
-		}
-	}
+	names := watchlogNames(users)
 	for i := range entries {
 		entries[i].With = []string{}
 		for _, id := range entries[i].WithIDs {
@@ -677,7 +664,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "more": len(entries) == historyPage})
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "more": len(entries) >= historyPage})
 }
 
 // setWithLocked fixes who you watch a show with: nobody is added or taken

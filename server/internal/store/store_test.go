@@ -82,3 +82,70 @@ func TestWatchlogSetting(t *testing.T) {
 		t.Fatalf("saved: %+v", set)
 	}
 }
+
+// A login that was checked against a password, or an account, that has
+// changed meanwhile starts no session.
+func TestCreateLoginSession(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	u := &User{Username: "alice", PasswordHash: "old", Nickname: "Alice"}
+	if err := s.CreateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateLoginSession(ctx, []byte("first"), u); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := s.SessionUser(ctx, []byte("first")); err != nil || got.ID != u.ID {
+		t.Fatalf("session user: %v %+v", err, got)
+	}
+	if err := s.UpdatePassword(ctx, u.ID, "new", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateLoginSession(ctx, []byte("late"), u); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old password: %v", err)
+	}
+	u.PasswordHash = "new"
+	if err := s.UpdateFlags(ctx, u.ID, false, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateLoginSession(ctx, []byte("late"), u); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("disabled: %v", err)
+	}
+}
+
+// The password changes together with the end of the other sessions, or not.
+func TestUpdatePasswordEndsSessions(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	u := &User{Username: "alice", PasswordHash: "old", Nickname: "Alice"}
+	if err := s.CreateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{"mine", "other"} {
+		if err := s.CreateSession(ctx, []byte(token), u.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER keep_sessions BEFORE DELETE ON sessions
+	 BEGIN SELECT RAISE(ABORT, 'test session failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdatePassword(ctx, u.ID, "new", []byte("mine")); err == nil {
+		t.Fatal("expected failure")
+	}
+	if got, err := s.UserByID(ctx, u.ID); err != nil || got.PasswordHash != "old" {
+		t.Fatalf("password changed without ending sessions: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DROP TRIGGER keep_sessions"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdatePassword(ctx, u.ID, "new", []byte("mine")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := s.SessionUser(ctx, []byte("mine")); err != nil || got.PasswordHash != "new" {
+		t.Fatalf("own session: %v", err)
+	}
+	if _, _, err := s.SessionUser(ctx, []byte("other")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other session: %v", err)
+	}
+}

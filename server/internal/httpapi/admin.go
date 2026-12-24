@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -127,18 +128,21 @@ func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Remove admin rights first.")
 		return
 	}
-	if err := s.store.DeleteUser(r.Context(), u.ID); err != nil {
+	// Finish even if the admin disconnects midway: nothing else cleans up
+	// after an account that is gone.
+	ctx := context.WithoutCancel(r.Context())
+	if err := s.store.DeleteUser(ctx, u.ID); err != nil {
 		s.internalError(w, r, err)
 		return
 	}
 	if s.watchlog != nil {
 		// Ids are not given out again: rows left behind here belong to nobody.
-		if err := s.watchlog.DeleteUser(r.Context(), u.ID); err != nil {
+		if err := s.watchlog.DeleteUser(ctx, u.ID); err != nil {
 			s.log.Warn("watchlog of a deleted account", "err", err)
 		}
 	}
-	s.removeAvatarFile(r.Context(), u.Avatar)
-	s.hub.UserChanged(r.Context(), u.ID)
+	s.removeAvatarFile(ctx, u.Avatar)
+	s.hub.UserChanged(ctx, u.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -162,10 +166,7 @@ func (s *Server) adminSetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	hash, err := auth.HashPassword(req.Password)
 	if err == nil {
-		err = s.store.UpdatePassword(r.Context(), u.ID, hash)
-	}
-	if err == nil {
-		err = s.store.DeleteUserSessions(r.Context(), u.ID, nil)
+		err = s.store.UpdatePassword(r.Context(), u.ID, hash, nil)
 	}
 	if err != nil {
 		s.internalError(w, r, err)
@@ -286,7 +287,8 @@ func (s *Server) adminSaveRoomSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	room := r.PathValue("room")
-	if s.hub.Room(room) == nil {
+	rm := s.hub.Room(room) // may be gone, or another, by the time the body is read
+	if rm == nil {
 		writeError(w, http.StatusNotFound, "Unknown room.")
 		return
 	}
@@ -319,7 +321,7 @@ func (s *Server) adminSaveRoomSettings(w http.ResponseWriter, r *http.Request) {
 		Screen: current.Screen, Stream: current.Stream}
 	if req.Stream != nil && *req.Stream != current.Stream {
 		if *req.Stream != "" {
-			streams := s.hub.Room(room).Streams()
+			streams := rm.Streams()
 			if streams == nil {
 				writeError(w, http.StatusServiceUnavailable, "The room's desktop is not reachable right now.")
 				return
@@ -332,7 +334,7 @@ func (s *Server) adminSaveRoomSettings(w http.ResponseWriter, r *http.Request) {
 		set.Stream = *req.Stream
 	}
 	if req.Screen != nil && *req.Screen != current.Screen {
-		if *req.Screen != "" && !s.screenSupported(w, r, room, *req.Screen) {
+		if *req.Screen != "" && !s.screenSupported(w, r, rm, *req.Screen) {
 			return
 		}
 		set.Screen = *req.Screen
@@ -381,14 +383,14 @@ func offeredScreens(r *http.Request, rm *hub.Room) ([]neko.ScreenSize, error) {
 
 // screenSupported checks a requested resolution against the room's desktop,
 // answering the request itself if it is not supported.
-func (s *Server) screenSupported(w http.ResponseWriter, r *http.Request, room, screen string) bool {
+func (s *Server) screenSupported(w http.ResponseWriter, r *http.Request, rm *hub.Room, screen string) bool {
 	if _, err := neko.ParseScreen(screen); err != nil {
 		writeError(w, http.StatusBadRequest, "Screen must look like 1280x720@30.")
 		return false
 	}
-	list, err := offeredScreens(r, s.hub.Room(room))
+	list, err := offeredScreens(r, rm)
 	if err != nil {
-		s.log.Warn("list neko screens", "room", room, "err", err)
+		s.log.Warn("list neko screens", "room", rm.Name, "err", err)
 		writeError(w, http.StatusServiceUnavailable, "The room's desktop is not reachable right now.")
 		return false
 	}

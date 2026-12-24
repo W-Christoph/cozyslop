@@ -176,10 +176,3 @@ func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 }
 
 func (s *Store) unix() int64 { return s.now().Unix() }
-
-func boolInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}

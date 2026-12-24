@@ -84,6 +84,18 @@ func asDownload(name string) func(*http.Response) error {
 	}
 }
 
+// finalAnswer drops the interim answers (1xx) of a room: ReverseProxy passes
+// them on by itself, with whatever headers they have, past fromRoom.
+type finalAnswer struct{ http.ResponseWriter }
+
+func (w finalAnswer) WriteHeader(status int) {
+	if status >= 200 {
+		w.ResponseWriter.WriteHeader(status)
+	}
+}
+
+func (w finalAnswer) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (s *Server) nekoProxy(w http.ResponseWriter, r *http.Request) {
 	rm := s.hub.Room(r.PathValue("room"))
 	path := r.PathValue("path")
@@ -136,7 +148,7 @@ func (s *Server) nekoProxy(w http.ResponseWriter, r *http.Request) {
 		// neko serves the file of this name in the Downloads folder itself.
 		proxy.ModifyResponse = asDownload(filepath.Base(filepath.Clean(r.URL.Query().Get("filename"))))
 	}
-	proxy.ServeHTTP(w, r)
+	proxy.ServeHTTP(finalAnswer{w}, r)
 }
 
 const (

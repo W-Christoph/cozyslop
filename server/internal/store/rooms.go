@@ -128,51 +128,37 @@ func (s *Store) CreateRegisteredRoom(ctx context.Context, room *RegisteredRoom) 
 }
 
 func (s *Store) UpdateRegisteredRoom(ctx context.Context, room RegisteredRoom) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE registered_rooms SET neko_url = ?, neko_token = ? WHERE name = ?", room.NekoURL, room.NekoToken, room.Name)
-	return registeredRoomResult(res, err)
+	return s.execOne(ctx, "UPDATE registered_rooms SET neko_url = ?, neko_token = ? WHERE name = ?", room.NekoURL, room.NekoToken, room.Name)
 }
 
 // SetNodeEndpoint remembers where a paired room's node was last seen.
 func (s *Store) SetNodeEndpoint(ctx context.Context, name, endpoint string) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE registered_rooms SET node_endpoint = ? WHERE name = ? AND node_key IS NOT NULL", nullString(endpoint), name)
-	return registeredRoomResult(res, err)
+	return s.execOne(ctx, "UPDATE registered_rooms SET node_endpoint = ? WHERE name = ? AND node_key IS NOT NULL", nullString(endpoint), name)
 }
 
 // SetMediaPort gives a paired room its media port (for rooms paired before
 // there were media ports).
 func (s *Store) SetMediaPort(ctx context.Context, name string, port int) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE registered_rooms SET media_port = ? WHERE name = ? AND node_key IS NOT NULL", port, name)
+	err := s.execOne(ctx, "UPDATE registered_rooms SET media_port = ? WHERE name = ? AND node_key IS NOT NULL", port, name)
 	if isUniqueViolation(err) {
 		return ErrRoomExists
 	}
-	return registeredRoomResult(res, err)
+	return err
 }
 
 // ReplaceNode moves a paired room to another computer: a new node key; the
 // tunnel address and neko token stay.
 func (s *Store) ReplaceNode(ctx context.Context, name, nodeKey string) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE registered_rooms SET node_key = ?, node_endpoint = NULL WHERE name = ? AND node_key IS NOT NULL", nodeKey, name)
+	err := s.execOne(ctx, "UPDATE registered_rooms SET node_key = ?, node_endpoint = NULL WHERE name = ? AND node_key IS NOT NULL", nodeKey, name)
 	if isUniqueViolation(err) {
 		return ErrRoomExists
 	}
-	return registeredRoomResult(res, err)
+	return err
 }
 
 // DeleteRegisteredRoom keeps settings, permissions and chat history.
 func (s *Store) DeleteRegisteredRoom(ctx context.Context, name string) error {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM registered_rooms WHERE name = ?", name)
-	return registeredRoomResult(res, err)
-}
-
-func registeredRoomResult(res sql.Result, err error) error {
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err == nil && n == 0 {
-		return ErrNotFound
-	}
-	return err
+	return s.execOne(ctx, "DELETE FROM registered_rooms WHERE name = ?", name)
 }
 
 // nullString stores "" as NULL, which unique indexes ignore.

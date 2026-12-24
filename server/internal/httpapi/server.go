@@ -113,7 +113,7 @@ func New(d Deps) *Server {
 	if d.Tunnel != nil {
 		pm = pairing.NewManager(d.Tunnel.PublicKey())
 	}
-	return &Server{
+	s := &Server{
 		pairing:        pm,
 		nodeBoots:      make(map[string]string),
 		pairLimit:      ratelimit.New(10, time.Minute),
@@ -141,6 +141,8 @@ func New(d Deps) *Server {
 		socketCtx:      socketCtx,
 		stopSockets:    stopSockets,
 	}
+	s.sweepUploads()
+	return s
 }
 
 func (s *Server) Handler() http.Handler {

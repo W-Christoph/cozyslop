@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/netip"
+	"net/textproto"
 	"slices"
 	"strings"
 	"testing"
@@ -215,6 +217,8 @@ func TestFileTransfersKeepTheLoginFromTheRoom(t *testing.T) {
 	p.fake.OnTransfer = func(w http.ResponseWriter, r *http.Request) {
 		seen <- r.Header.Clone()
 		h := w.Header()
+		h.Set("Set-Cookie", "cozy_session=early; Path=/")
+		w.WriteHeader(http.StatusEarlyHints)
 		h.Set("Set-Cookie", "cozy_session=planted; Path=/")
 		h.Set("Clear-Site-Data", `"cookies"`)
 		h.Set("Location", "https://example.com/")
@@ -232,6 +236,12 @@ func TestFileTransfersKeepTheLoginFromTheRoom(t *testing.T) {
 		} {
 			req.Header.Set(name, value)
 		}
+		req = req.WithContext(httptrace.WithClientTrace(p.ctx, &httptrace.ClientTrace{
+			Got1xxResponse: func(code int, h textproto.MIMEHeader) error {
+				t.Errorf("%s: the browser got an interim answer: %d %v", method, code, h)
+				return nil
+			},
+		}))
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

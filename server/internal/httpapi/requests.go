@@ -30,10 +30,12 @@ type openRequest struct {
 }
 
 // longLived are the routes whose requests last as long as someone uses
-// them (WebSockets, the neko proxy) or as long as an upload takes.
+// them (WebSockets, the neko proxy), as long as an upload or a download
+// takes, or until there is news (a computer waiting to be paired).
 func longLived(route string) bool {
 	return strings.HasSuffix(route, "/ws") || strings.HasPrefix(route, "/neko/") ||
-		route == "POST /api/rooms/{room}/media" || route == "POST /api/me/avatar"
+		route == "POST /api/rooms/{room}/media" || route == "POST /api/me/avatar" ||
+		strings.HasPrefix(route, "GET /media/") || route == "GET /api/nodes/pair/{id}"
 }
 
 // track keeps the requests under way, and failed and slow ones in the

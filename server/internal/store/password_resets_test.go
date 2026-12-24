@@ -93,7 +93,7 @@ func TestPasswordResets(t *testing.T) {
 		t.Fatalf("cleanup: %d %v", count, err)
 	}
 	token = issue()
-	if err := s.UpdatePassword(ctx, u.ID, "changed"); err != nil {
+	if err := s.UpdatePassword(ctx, u.ID, "changed", nil); err != nil {
 		t.Fatal(err)
 	}
 	invalid(token)

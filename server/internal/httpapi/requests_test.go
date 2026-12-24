@@ -62,3 +62,15 @@ func TestTrackRequests(t *testing.T) {
 		t.Errorf("total %d", s.reqs.total.Load())
 	}
 }
+
+// What takes long by its nature must not look like a server that is stuck.
+func TestLongLived(t *testing.T) {
+	for route, want := range map[string]bool{
+		"GET /api/nodes/pair/{id}": true, "GET /media/chat/{file}": true, "GET /media/avatars/{file}": true,
+		"/neko/{room}/{path...}": true, "GET /api/rooms/{room}/ws": true, "GET /api/rooms": false, "POST /api/nodes/pair": false,
+	} {
+		if longLived(route) != want {
+			t.Errorf("%s: %v, want %v", route, !want, want)
+		}
+	}
+}

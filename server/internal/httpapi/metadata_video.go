@@ -16,6 +16,10 @@ import (
 // maxMovieHeader bounds the part of an MP4 that is read into memory.
 const maxMovieHeader = 64 << 20
 
+// maxWebMElements bounds the reads and writes one WebM can cause. A recorder
+// writes about a hundred elements a second, so this is hours of video.
+var maxWebMElements = 1_000_000
+
 func stripVideo(f *os.File, ext string) error {
 	decodeSlots <- struct{}{}
 	defer func() { <-decodeSlots }()
@@ -29,9 +33,10 @@ func stripVideo(f *os.File, ext string) error {
 	return stripMP4(f, info.Size())
 }
 
+var zeros [32 << 10]byte
+
 // zeroFile overwrites the bytes from start up to end.
 func zeroFile(f *os.File, start, end int64) error {
-	var zeros [32 << 10]byte
 	for start < end {
 		n, err := f.WriteAt(zeros[:min(end-start, int64(len(zeros)))], start)
 		if err != nil {
@@ -333,7 +338,11 @@ var webmKept = map[uint64]bool{
 // stripWebM blanks tags, attachments, chapters, title and date. Tools that
 // convert a phone's video copy its place into the tags.
 func stripWebM(f *os.File, size int64) error {
+	elements := 0
 	for pos := int64(0); pos < size; {
+		if elements++; elements > maxWebMElements {
+			return errUnsupportedMedia
+		}
 		var head [12]byte // an ID takes up to 4 bytes, a length up to 8
 		n, err := f.ReadAt(head[:], pos)
 		if err != nil && !errors.Is(err, io.EOF) {

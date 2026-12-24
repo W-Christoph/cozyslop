@@ -201,26 +201,24 @@ func (s *Store) redeemInvite(ctx context.Context, tx *sql.Tx, code string, userI
 }
 
 // RegisterUser creates an account and redeems its optional required invite atomically.
-func (s *Store) RegisterUser(ctx context.Context, u *User, inviteCode string, requireInvite bool) (*Invite, error) {
+func (s *Store) RegisterUser(ctx context.Context, u *User, inviteCode string, requireInvite bool) error {
 	if requireInvite && inviteCode == "" {
-		return nil, ErrInvalidInvite
+		return ErrInvalidInvite
 	}
 	created := *u
-	var out *Invite
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		if err := s.createUser(ctx, tx, &created); err != nil {
 			return err
 		}
 		if inviteCode != "" {
-			var err error
-			out, err = s.redeemInvite(ctx, tx, inviteCode, created.ID)
+			_, err := s.redeemInvite(ctx, tx, inviteCode, created.ID)
 			return err
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	*u = created
-	return out, nil
+	return nil
 }

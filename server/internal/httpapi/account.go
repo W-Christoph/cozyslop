@@ -177,7 +177,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := &store.User{Username: req.Username, PasswordHash: hash, Nickname: req.Username}
-	_, err = s.store.RegisterUser(r.Context(), u, req.InviteCode, set.Registration != "open")
+	err = s.store.RegisterUser(r.Context(), u, req.InviteCode, set.Registration != "open")
 	if errors.Is(err, store.ErrInvalidInvite) {
 		if req.InviteCode == "" {
 			writeError(w, http.StatusForbidden, "Registration requires an invite.")
@@ -287,13 +287,9 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash, err := auth.HashPassword(req.New)
-	var keep []byte
+	keep := auth.SessionHash(r)
 	if err == nil {
-		err = s.store.UpdatePassword(r.Context(), u.ID, hash)
-	}
-	if err == nil {
-		// Anyone who knew the old password is logged out.
-		keep, err = s.auth.LogoutOthers(r.Context(), r, u)
+		err = s.store.UpdatePassword(r.Context(), u.ID, hash, keep)
 	}
 	if err != nil {
 		s.internalError(w, r, err)

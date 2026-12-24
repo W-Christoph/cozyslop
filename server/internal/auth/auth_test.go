@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -130,5 +131,38 @@ func TestAnonIDIsNotTheCookie(t *testing.T) {
 	other, _ := identify(newToken())
 	if other.AnonID == first.AnonID {
 		t.Fatal("two browsers share an anon id")
+	}
+}
+
+func TestLoginAnswersLongPasswordsBeforeTheLookup(t *testing.T) {
+	// Without a store: looking the account up would panic.
+	_, err := (&Service{}).Login(httptest.NewRecorder(), httptest.NewRequest("POST", "/", nil), "alice", strings.Repeat("a", 73))
+	if !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatal(err)
+	}
+}
+
+// The password is reset while a login with the old one is being checked.
+func TestLoginOvertakenByPasswordChange(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	u := &store.User{Username: "alice", Nickname: "Alice", PasswordHash: "old"}
+	if err := s.CreateUser(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdatePassword(ctx, u.ID, "new", nil); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	a := &Service{store: s}
+	if err := a.startLogin(w, httptest.NewRequest("POST", "/", nil), u); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatal(err)
+	}
+	if cookies := w.Result().Cookies(); len(cookies) != 0 {
+		t.Fatalf("cookies: %v", cookies)
 	}
 }

@@ -329,14 +329,7 @@ func (s *Watchlog) ListAliases(ctx context.Context) ([]Alias, error) {
 
 // DeleteAlias forgets which show a name means. ErrNotFound if it meant none.
 func (s *Watchlog) DeleteAlias(ctx context.Context, alias string) error {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM anime_aliases WHERE alias = ?", alias)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return execOne(ctx, s.db, "DELETE FROM anime_aliases WHERE alias = ?", alias)
 }
 
 // ListProgress returns what everyone has watched, by show and account.
@@ -610,7 +603,7 @@ func (s *Watchlog) SetWith(ctx context.Context, userID, animeID, otherID int64, 
 // forgotten. ErrNotFound if the show is not on its list.
 func (s *Watchlog) SetWithLocked(ctx context.Context, userID, animeID int64, locked bool) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "UPDATE watch_list SET with_locked = ? WHERE user_id = ? AND anime_id = ?", boolInt(locked), userID, animeID)
+		res, err := tx.ExecContext(ctx, "UPDATE watch_list SET with_locked = ? WHERE user_id = ? AND anime_id = ?", locked, userID, animeID)
 		if err != nil {
 			return err
 		}
@@ -645,12 +638,17 @@ func (s *Watchlog) ListWith(ctx context.Context, userID int64) ([]With, error) {
 }
 
 // History returns what an account watched before a time (unix seconds),
-// latest first: the episodes of a show marked together are one entry.
+// latest first: the episodes of a show marked together are one entry. It is
+// limit entries or a few more: all of the last one's second, since the next
+// page is asked for by that time.
 func (s *Watchlog) History(ctx context.Context, userID, before int64, limit int) ([]Entry, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT anime_id, watched_at, source = 'auto', MIN(episode), MAX(episode), COUNT(*) FROM watched_episodes
-		 WHERE user_id = ? AND watched_at < ? GROUP BY anime_id, watched_at, source
-		 ORDER BY watched_at DESC, anime_id LIMIT ?`, userID, before, limit)
+		`WITH entries AS (
+		   SELECT anime_id, watched_at, source = 'auto', MIN(episode), MAX(episode), COUNT(*) FROM watched_episodes
+		   WHERE user_id = ? AND watched_at < ? GROUP BY anime_id, watched_at, source)
+		 SELECT * FROM entries
+		 WHERE watched_at >= ifnull((SELECT watched_at FROM entries ORDER BY watched_at DESC LIMIT 1 OFFSET ?), 0)
+		 ORDER BY watched_at DESC, anime_id`, userID, before, limit-1)
 	if err != nil {
 		return nil, err
 	}

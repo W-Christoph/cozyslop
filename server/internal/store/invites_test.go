@@ -304,10 +304,10 @@ func TestRegisterUser(t *testing.T) {
 			}
 			original := User{Username: "Alice", PasswordHash: "hash", Nickname: "Alice", Avatar: "avatar", Admin: true, Verified: true, Disabled: true}
 			u := original
-			got, err := s.RegisterUser(ctx, &u, tt.code, tt.required)
+			err := s.RegisterUser(ctx, &u, tt.code, tt.required)
 			if tt.invalid {
-				if !errors.Is(err, ErrInvalidInvite) || got != nil {
-					t.Fatalf("invalid registration: %v %+v", err, got)
+				if !errors.Is(err, ErrInvalidInvite) {
+					t.Fatalf("invalid registration: %v", err)
 				}
 				if u != original {
 					t.Fatalf("caller changed on rollback: %+v", u)
@@ -328,13 +328,9 @@ func TestRegisterUser(t *testing.T) {
 			if stored, err := s.UserByID(ctx, u.ID); err != nil || !reflect.DeepEqual(stored, &u) {
 				t.Fatalf("stored user: %v %+v", err, stored)
 			}
-			if tt.i == nil {
-				if got != nil {
-					t.Fatalf("open registration returned invite: %+v", got)
-				}
-			} else {
+			if tt.i != nil {
 				tt.i.Uses = 1
-				if !reflect.DeepEqual(got, tt.i) {
+				if got, err := s.Invite(ctx, tt.code); err != nil || !reflect.DeepEqual(got, tt.i) {
 					t.Fatalf("redeemed invite: %+v, want %+v", got, tt.i)
 				}
 				want := Permission{Room: "main", UserID: u.ID, Invited: true, InviteName: tt.i.Name,
@@ -343,7 +339,7 @@ func TestRegisterUser(t *testing.T) {
 					t.Fatalf("registration grants: %v %+v", err, p)
 				}
 			}
-			if _, err := s.RegisterUser(ctx, &User{Username: "ALICE"}, tt.code, false); !errors.Is(err, ErrUsernameTaken) {
+			if err := s.RegisterUser(ctx, &User{Username: "ALICE"}, tt.code, false); !errors.Is(err, ErrUsernameTaken) {
 				t.Fatalf("duplicate: %v", err)
 			}
 			if tt.i != nil {
@@ -374,8 +370,8 @@ func TestRedeemInviteRollback(t *testing.T) {
 	if got, err := s.RedeemInvite(ctx, i.Code, u.ID); err == nil || got != nil {
 		t.Fatalf("expected failure: %v %+v", err, got)
 	}
-	if got, err := s.RegisterUser(ctx, &User{Username: "bob"}, i.Code, true); err == nil || got != nil {
-		t.Fatalf("expected registration failure: %v %+v", err, got)
+	if err := s.RegisterUser(ctx, &User{Username: "bob"}, i.Code, true); err == nil {
+		t.Fatal("expected registration failure")
 	}
 	if _, err := s.UserByUsername(ctx, "bob"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("user rollback: %v", err)

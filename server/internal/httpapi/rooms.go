@@ -127,7 +127,7 @@ func (s *Server) adminCreateRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !config.ValidRoomName(req.Name) {
-		writeError(w, http.StatusBadRequest, "Room names must contain only letters, digits, underscores or hyphens.")
+		writeError(w, http.StatusBadRequest, roomNameError)
 		return
 	}
 	if !s.validNekoURL(w, req.NekoURL) {
@@ -213,6 +213,14 @@ func (s *Server) adminChangeRoom(w http.ResponseWriter, r *http.Request) {
 	if s.requireAdmin(w, r) == nil {
 		return
 	}
+	var req struct {
+		NekoURL string `json:"nekoUrl"`
+	}
+	rotating := r.Method == http.MethodPost
+	// Before the lock: a slow request must not hold up the other rooms.
+	if !rotating && !readJSON(w, r, &req) {
+		return
+	}
 	s.roomMu.Lock()
 	defer s.roomMu.Unlock()
 	room, ok := s.registeredRoom(w, r)
@@ -220,7 +228,6 @@ func (s *Server) adminChangeRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old := room
-	rotating := r.Method == http.MethodPost
 	if rotating {
 		token, err := newRoomToken()
 		if err != nil {
@@ -229,12 +236,6 @@ func (s *Server) adminChangeRoom(w http.ResponseWriter, r *http.Request) {
 		}
 		room.NekoToken = token
 	} else {
-		var req struct {
-			NekoURL string `json:"nekoUrl"`
-		}
-		if !readJSON(w, r, &req) {
-			return
-		}
 		if !s.validNekoURL(w, req.NekoURL) {
 			return
 		}

@@ -24,6 +24,8 @@ import (
 // pairWait is how long a computer's poll for the answer is held open.
 var pairWait = 25 * time.Second
 
+const roomNameError = "Room names must contain only letters, digits, underscores or hyphens."
+
 func (s *Server) pairingOff(w http.ResponseWriter) bool {
 	if s.pairing == nil {
 		writeError(w, http.StatusServiceUnavailable, "This server does not take rooms from other computers (COZYCAST_TUNNEL_PORT is not set).")
@@ -49,7 +51,7 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !config.ValidRoomName(req.Name) {
-		writeError(w, http.StatusBadRequest, "Room names must contain only letters, digits, underscores or hyphens.")
+		writeError(w, http.StatusBadRequest, roomNameError)
 		return
 	}
 	key, err := tunnel.ParseKey(req.NodeKey)
@@ -57,10 +59,12 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Invalid key.")
 		return
 	}
-	if room, ok := s.pairedRoomByKey(w, r, key); !ok {
-		return
-	} else if room != "" {
-		writeError(w, http.StatusConflict, "This computer is already paired, as room "+room+".")
+	// Under the lock, so that no admin accepts the same key's earlier request
+	// between looking for its room and filing this one.
+	s.roomMu.Lock()
+	defer s.roomMu.Unlock()
+	room, ok := s.pairedRoomByKey(w, r, key)
+	if !ok {
 		return
 	}
 	pr, secret, err := s.pairing.Create(req.Name, key, ip)
@@ -71,6 +75,14 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.internalError(w, r, err)
 		return
+	}
+	if room != "" {
+		// It was accepted before and missed the answer: here it is again. A
+		// stranger who sends its key learns only addresses in the tunnel, which
+		// opens to the private key alone; the room's token comes through there.
+		if _, err := s.pairing.Claim(pr.ID); err == nil {
+			s.pairing.Finish(pr.ID, room)
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":         pr.ID,
@@ -177,13 +189,13 @@ func (s *Server) adminAcceptPairing(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Give either a new room name or the room to replace.")
 		return
 	}
+	s.roomMu.Lock()
+	defer s.roomMu.Unlock()
 	pr, err := s.pairing.Claim(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "This request is no longer waiting.")
 		return
 	}
-	s.roomMu.Lock()
-	defer s.roomMu.Unlock()
 	// Complete DB/runtime changes even if the admin disconnects midway.
 	ctx := context.WithoutCancel(r.Context())
 	var room string
@@ -210,7 +222,7 @@ var errAnswered = errors.New("answered")
 // pairNewRoom creates a paired room. Caller holds roomMu.
 func (s *Server) pairNewRoom(ctx context.Context, w http.ResponseWriter, name string, key tunnel.Key, by int64) (string, error) {
 	if !config.ValidRoomName(name) {
-		writeError(w, http.StatusBadRequest, "Room names must contain only letters, digits, underscores or hyphens.")
+		writeError(w, http.StatusBadRequest, roomNameError)
 		return "", errAnswered
 	}
 	if s.hub.Room(name) != nil {
@@ -299,13 +311,21 @@ func (s *Server) replaceNode(ctx context.Context, w http.ResponseWriter, name st
 		return "", err
 	}
 	if err := s.store.ReplaceNode(ctx, name, key.String()); err != nil {
+		if errors.Is(err, store.ErrRoomExists) {
+			writeError(w, http.StatusConflict, "This computer is already paired, as another room.")
+			return "", errAnswered
+		}
 		return "", err
 	}
-	if oldErr == nil {
-		_ = s.tunnel.RemovePeer(old)
-	}
+	// This takes the address from the old computer, which goes only then: if
+	// it fails, the room stays with it.
 	if err := s.tunnel.SetPeer(tunnel.Peer{Key: key, Address: addr}); err != nil {
+		_ = s.tunnel.RemovePeer(key)
+		_ = s.store.ReplaceNode(ctx, name, room.NodeKey)
 		return "", err
+	}
+	if oldErr == nil && old != key {
+		_ = s.tunnel.RemovePeer(old)
 	}
 	// The room keeps running: the server reconnects to the new computer's
 	// neko at the same address, and tabs reconnect as after a restart.

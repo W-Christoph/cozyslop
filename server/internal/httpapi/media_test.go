@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -660,4 +661,87 @@ func TestSharedImportedAvatarCleanup(t *testing.T) {
 			}
 		})
 	}
+}
+
+// callbackBody is a request body that calls atEnd once it is read.
+type callbackBody struct {
+	io.Reader
+	atEnd func()
+}
+
+func (b *callbackBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err == io.EOF {
+		b.atEnd()
+	}
+	return n, err
+}
+
+// serve answers a request of c's without a connection, so that things can
+// happen while its body is read.
+func (a *apiTest) serve(c *http.Client, r *http.Request) *httptest.ResponseRecorder {
+	a.t.Helper()
+	site, err := url.Parse(a.srv.URL)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	for _, cookie := range c.Jar.Cookies(site) {
+		r.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	a.srv.Config.Handler.ServeHTTP(w, r)
+	return w
+}
+
+// A browser that sends its picture and is gone leaves no file nobody uses.
+func TestAvatarUploadSurvivesDisconnect(t *testing.T) {
+	a := newMediaAPITest(t, 0)
+	u := a.user("alice", false)
+	c := a.login("alice")
+	for range 2 {
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		part, err := mw.CreateFormFile("avatar", "x.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		part.Write(testImage(t, "png"))
+		mw.Close()
+		ctx, cancel := context.WithCancel(context.Background())
+		r := httptest.NewRequest("POST", "/api/me/avatar", &callbackBody{&body, cancel}).WithContext(ctx)
+		r.Header.Set("Content-Type", mw.FormDataContentType())
+		a.serve(c, r)
+		a.files("avatars", 1)
+	}
+	got, err := a.st.UserByID(context.Background(), u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a.dir, "avatars", got.Avatar)); err != nil || got.Avatar == "" {
+		t.Fatalf("avatar %q: %v", got.Avatar, err)
+	}
+}
+
+func TestHeavyImagesAreExplained(t *testing.T) {
+	a := newMediaAPITest(t, 1)
+	a.user("alice", false)
+	c := a.login("alice")
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA64(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	data := buf.Bytes()
+	binary.BigEndian.PutUint32(data[16:20], 6501)
+	binary.BigEndian.PutUint32(data[20:24], 4000)
+	binary.BigEndian.PutUint32(data[29:33], crc32.ChecksumIEEE(data[12:29]))
+	const message = "Progressive JPEG and 16-bit PNG images may have at most 26 megapixels. Make the picture smaller, or save it as a standard JPEG."
+	a.upload(c, "/api/me/avatar", "avatar", "x.png", data, 415, message)
+	if err := a.st.SaveRoomSettings(context.Background(), store.RoomSettings{Name: "default", Access: "public", DefaultImage: true}); err != nil {
+		t.Fatal(err)
+	}
+	a.hub.RoomSettingsChanged(context.Background(), "default")
+	a.join(c)
+	a.upload(c, "/api/rooms/default/media", "file", "x.png", data, 415, message)
+	a.files("avatars", 0)
+	a.files("chat", 0)
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"image"
+	"image/color"
 	"image/gif"
 	_ "image/jpeg"
 	"image/png"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"cozycast/internal/hub"
 
@@ -28,7 +30,12 @@ const (
 	maxAvatarBytes = 5 << 20
 	// Allow bounded multipart headers and fields in addition to the file cap.
 	multipartOverhead = 64 << 10
+	uploadPattern     = ".upload-*" // temporary files
 	avatarImageError  = "Use a PNG, JPEG, GIF or WebP image."
+	heavyImageError   = "Progressive JPEG and 16-bit PNG images may have at most 26 megapixels. Make the picture smaller, or save it as a standard JPEG."
+
+	maxPixels      = 40_000_000
+	maxHeavyPixels = 26_000_000 // of an image that is heavy (see heavyImage): what cameras commonly have
 )
 
 var mediaNameRe = regexp.MustCompile(`^[0-9a-f]{32,64}\.(png|jpg|jpeg|gif|webp|mp4|webm)$`)
@@ -39,15 +46,20 @@ var mediaContentTypes = map[string]string{
 	".mp4": "video/mp4", ".webm": "video/webm",
 }
 
-var errUnsupportedMedia = errors.New("unsupported media")
+var (
+	errUnsupportedMedia = errors.New("unsupported media")
+	errHeavyImage       = errors.New("too many pixels for this kind of image")
+)
 
 // maxGIFPixels caps the pixels of all frames of a chat GIF together:
 // validating it keeps every frame in memory, one byte per pixel.
 var maxGIFPixels int64 = 100_000_000
 
-// decodeSlots bounds how many uploads are decoded at once; one decode can
-// need more than a hundred megabytes.
-var decodeSlots = make(chan struct{}, 2)
+// decodeSlots bounds how many uploads are decoded at once. Within the pixel
+// limits one decode needs up to about 420 MB (640 MB for a progressive JPEG in
+// print colours, CMYK), and several in a row were measured at 720 MB, before
+// the memory of the last is collected. The server is meant to do with 1200 MB.
+var decodeSlots = make(chan struct{}, 1)
 
 // readUpload streams one multipart file to disk. The body and the file have
 // separate caps so multipart overhead cannot lower the advertised file limit.
@@ -59,7 +71,7 @@ func (s *Server) readUpload(w http.ResponseWriter, r *http.Request, dir, field s
 		writeError(w, http.StatusBadRequest, "Invalid upload.")
 		return nil
 	}
-	f, err := os.CreateTemp(filepath.Join(s.mediaDir, dir), ".upload-*")
+	f, err := os.CreateTemp(filepath.Join(s.mediaDir, dir), uploadPattern)
 	if err != nil {
 		s.internalError(w, r, err)
 		return nil
@@ -137,13 +149,24 @@ func (s *Server) uploadError(w http.ResponseWriter, r *http.Request, err error) 
 func decodeUpload(f *os.File, allFrames bool) (image.Image, string, error) {
 	decodeSlots <- struct{}{}
 	defer func() { <-decodeSlots }()
+	return decodeImage(f, allFrames)
+}
+
+// decodeImage is decodeUpload for a caller that holds the decode slot.
+func decodeImage(f *os.File, allFrames bool) (image.Image, string, error) {
 	cfg, format, err := image.DecodeConfig(f)
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8000 || cfg.Height > 8000 || int64(cfg.Width)*int64(cfg.Height) > 40_000_000 {
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8000 || cfg.Height > 8000 || cfg.Width*cfg.Height > maxPixels {
 		return nil, "", errUnsupportedMedia
 	}
 	ext := map[string]string{"png": "png", "jpeg": "jpg", "gif": "gif", "webp": "webp"}[format]
 	if ext == "" {
 		return nil, "", errUnsupportedMedia
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, "", err
+	}
+	if cfg.Width*cfg.Height > maxHeavyPixels && heavyImage(f, format, cfg.ColorModel) {
+		return nil, "", errHeavyImage
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, "", err
@@ -168,8 +191,60 @@ func decodeUpload(f *os.File, allFrames bool) (image.Image, string, error) {
 	return img, ext, nil
 }
 
+// heavyImage reports whether an image needs several times the memory of an
+// ordinary one of its size: the decoder keeps all of a progressive JPEG's
+// coefficients, and 8 bytes for each pixel of a 16-bit PNG.
+func heavyImage(r io.Reader, format string, model color.Model) bool {
+	switch format {
+	case "jpeg":
+		return !sequentialJPEG(r)
+	case "png":
+		return model == color.NRGBA64Model || model == color.RGBA64Model || model == color.Gray16Model
+	}
+	return false
+}
+
+// sequentialJPEG reports whether a JPEG is certainly not progressive. It
+// knows only well-formed files: Go's decoder forgives more, and a file that
+// the two read differently must not pass as sequential.
+func sequentialJPEG(r io.Reader) bool {
+	br := bufio.NewReader(r)
+	if _, err := br.Discard(2); err != nil { // start of image
+		return false
+	}
+	for {
+		b, err := br.ReadByte()
+		if err != nil || b != 0xFF {
+			return false
+		}
+		for b == 0xFF { // fill bytes, then the marker
+			if b, err = br.ReadByte(); err != nil {
+				return false
+			}
+		}
+		if b == 0xC0 || b == 0xC1 {
+			return true
+		}
+		if b != 0xC4 && b != 0xDB && b != 0xDD && b != 0xFE && b&0xF0 != 0xE0 {
+			return false // not a table, a comment or application data
+		}
+		var length [2]byte
+		if _, err := io.ReadFull(br, length[:]); err != nil {
+			return false
+		}
+		n := int(binary.BigEndian.Uint16(length[:]))
+		if n < 2 {
+			return false
+		}
+		if _, err := br.Discard(n - 2); err != nil {
+			return false
+		}
+	}
+}
+
 // gifFramePixels adds up the pixels of every frame of a GIF by walking its
-// blocks, without decoding any. It stops once the sum is over limit.
+// blocks, without decoding any. It stops once the sum is over limit. What Go's
+// decoder would read differently is refused: frames could hide in it.
 func gifFramePixels(r io.Reader, limit int64) (int64, error) {
 	br := bufio.NewReader(r)
 	skip := func(n int) error {
@@ -212,8 +287,18 @@ func gifFramePixels(r io.Reader, limit int64) (int64, error) {
 		case 0x3B: // trailer
 			return total, nil
 		case 0x21: // extension: a label, then data
-			if err := skip(1); err != nil {
+			label, err := br.ReadByte()
+			if err != nil {
 				return 0, err
+			}
+			size, err := br.Peek(1)
+			if err != nil {
+				return 0, err
+			}
+			// Go takes 13 bytes of plain text, whatever its size says, and
+			// reads on after an application's name of no length.
+			if label == 0x01 || label == 0xFF && size[0] == 0 {
+				return 0, errUnsupportedMedia
 			}
 		case 0x2C: // image: position, size, flags, colour table, LZW code size, then data
 			if _, err := io.ReadFull(br, b[:9]); err != nil {
@@ -246,6 +331,24 @@ func randomMediaName(ext string) (string, error) {
 	return hex.EncodeToString(b[:]) + "." + ext, nil
 }
 
+// decodeAvatar cuts the middle out of an uploaded image and scales it to an
+// avatar. It holds the decode slot throughout: until it is scaled, the image
+// is in memory at full size.
+func decodeAvatar(f *os.File) (*image.NRGBA, error) {
+	decodeSlots <- struct{}{}
+	defer func() { <-decodeSlots }()
+	img, _, err := decodeImage(f, false)
+	if err != nil {
+		return nil, err
+	}
+	bounds := img.Bounds()
+	side := min(bounds.Dx(), bounds.Dy())
+	x, y := bounds.Min.X+(bounds.Dx()-side)/2, bounds.Min.Y+(bounds.Dy()-side)/2
+	avatar := image.NewNRGBA(image.Rect(0, 0, 256, 256))
+	draw.CatmullRom.Scale(avatar, avatar.Bounds(), img, image.Rect(x, y, x+side, y+side), draw.Src, nil)
+	return avatar, nil
+}
+
 func (s *Server) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	u := s.requireUser(w, r)
 	if u == nil {
@@ -257,20 +360,19 @@ func (s *Server) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	img, _, err := decodeUpload(f, false)
+	avatar, err := decodeAvatar(f)
 	if errors.Is(err, errUnsupportedMedia) {
 		writeError(w, http.StatusUnsupportedMediaType, avatarImageError)
+		return
+	}
+	if errors.Is(err, errHeavyImage) {
+		writeError(w, http.StatusUnsupportedMediaType, heavyImageError)
 		return
 	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return
 	}
-	bounds := img.Bounds()
-	side := min(bounds.Dx(), bounds.Dy())
-	x, y := bounds.Min.X+(bounds.Dx()-side)/2, bounds.Min.Y+(bounds.Dy()-side)/2
-	avatar := image.NewNRGBA(image.Rect(0, 0, 256, 256))
-	draw.CatmullRom.Scale(avatar, avatar.Bounds(), img, image.Rect(x, y, x+side, y+side), draw.Src, nil)
 	name, err := randomMediaName("png")
 	if err != nil {
 		s.internalError(w, r, err)
@@ -284,12 +386,12 @@ func (s *Server) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	encodeErr := png.Encode(out, avatar)
 	closeErr := out.Close()
 	if err := errors.Join(encodeErr, closeErr); err != nil {
-		s.removeAvatarFile(r.Context(), name)
+		s.removeMediaFile("avatars", name)
 		s.internalError(w, r, err)
 		return
 	}
 	if !s.saveAvatar(w, r, u.ID, name) {
-		s.removeAvatarFile(r.Context(), name)
+		s.removeAvatarFile(context.WithoutCancel(r.Context()), name)
 	}
 }
 
@@ -304,18 +406,20 @@ func (s *Server) deleteAvatar(w http.ResponseWriter, r *http.Request) {
 func (s *Server) saveAvatar(w http.ResponseWriter, r *http.Request, id int64, name string) bool {
 	s.avatarMu.Lock()
 	defer s.avatarMu.Unlock()
+	// Finish even if the browser disconnects midway: a file would be left over.
+	ctx := context.WithoutCancel(r.Context())
 	// Re-read under the lock so concurrent replacements remove the latest file.
-	u, err := s.store.UserByID(r.Context(), id)
+	u, err := s.store.UserByID(ctx, id)
 	if err == nil {
-		err = s.store.UpdateAvatar(r.Context(), id, name)
+		err = s.store.UpdateAvatar(ctx, id, name)
 	}
 	if err != nil {
 		s.internalError(w, r, err)
 		return false
 	}
-	s.removeAvatarFile(r.Context(), u.Avatar)
+	s.removeAvatarFile(ctx, u.Avatar)
 	u.Avatar = name
-	s.hub.UserChanged(r.Context(), id)
+	s.hub.UserChanged(ctx, id)
 	writeJSON(w, http.StatusOK, map[string]any{"user": toMe(u)})
 	return true
 }
@@ -332,6 +436,23 @@ func (s *Server) removeAvatarFile(ctx context.Context, name string) {
 	}
 	if !used {
 		s.removeMediaFile("avatars", name)
+	}
+}
+
+// sweepUploads deletes the temporary files of uploads that a crash cut short.
+// None takes an hour (uploadBodyTimeout), so no running upload loses its file,
+// not even one of another server on the same directory.
+func (s *Server) sweepUploads() {
+	if s.mediaDir == "" {
+		return
+	}
+	for _, dir := range []string{"chat", "avatars"} {
+		files, _ := filepath.Glob(filepath.Join(s.mediaDir, dir, uploadPattern))
+		for _, name := range files {
+			if info, err := os.Lstat(name); err == nil && time.Since(info.ModTime()) > time.Hour {
+				s.removeMediaFile(dir, filepath.Base(name))
+			}
+		}
 	}
 }
 
@@ -403,6 +524,10 @@ func (s *Server) uploadChatMedia(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, errUnsupportedMedia) {
 			writeError(w, http.StatusUnsupportedMediaType, "Unsupported file type.")
+			return
+		}
+		if errors.Is(err, errHeavyImage) {
+			writeError(w, http.StatusUnsupportedMediaType, heavyImageError)
 			return
 		}
 		if err != nil {

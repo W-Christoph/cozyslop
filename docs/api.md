@@ -30,7 +30,7 @@ PATCH admin flags preserve omitted or null fields.
 
 | Object | Fields |
 |---|---|
-| Own account | `username`, `nickname`, `nameColor`, `avatarUrl`, `admin`, `verified` |
+| Own account | `username`, `nickname`, `nameColor`, `avatarUrl`, `admin`, `verified`, `watchlogOff` |
 | Admin account | Own account fields plus `disabled`, `createdAt`; excludes database ID and password hash |
 | Global settings | `message`, `registration` (`open` or `invite`), `watchlog` (boolean, default `false`) |
 | Room settings | `name`, `access` (`public`, `account`, `verified`, `invite`), `hidden`, `remoteOwnership`, `defaultRemote`, `defaultImage`, `defaultUpload` |
@@ -45,7 +45,7 @@ for account invites and `/access/<code>` for temporary room-access invites.
 
 | Method and path | Caller | Request body | Response | Notable errors |
 |---|---|---|---|---|
-| `GET /api/settings` | Anyone | None | 200 global settings | 500 on storage failure |
+| `GET /api/settings` | Anyone | None | 200 global settings plus `sourceUrl`, where the server's source code is | 500 on storage failure |
 | `POST /api/auth/login` | Anyone | `{"username":"alice","password":"…"}` | 200 `{"user":<own account>}`; starts a session | 401 `"Wrong username or password."` (also for disabled accounts); 429 login rate limit |
 | `POST /api/auth/legacy` | Anyone | `{"token":"…"}`: the refresh token an old CozyCast left in the browser's `localStorage` (`docs/migration.md`) | 200 `{"user":<own account>}`; starts a session and spends the token | 401 `"That login is no longer valid."` (unknown, used, or a disabled account); 429 login rate limit |
 | `POST /api/auth/logout` | Anyone | None | 204; deletes the current session, closes its live room tabs and clears its cookie | 500 on storage failure |
@@ -54,7 +54,7 @@ for account invites and `/access/<code>` for temporary room-access invites.
 | `PATCH /api/me` | Account | `{"nickname":"Alice","nameColor":"#f90"}`; both required | 200 `{"user":<own account>}` | 400 invalid nickname/colour; 409 `"That nickname is another account's username."` |
 | `PUT /api/me/watchlog` | Account | `{"off":true}`: leave the watchlog, or with `false` take part again | 200 `{"user":<own account>}` with `watchlogOff`; rooms stop following the account at once and drop its part of an open suggestion | |
 | `POST /api/me/password` | Account | `{"current":"…","new":"…"}` | 204; keeps the current session and its room tabs; ends every other session and closes its room tabs | 403 `"Your current password is wrong."`; 400 invalid new password; 429 attempt rate limit |
-| `POST /api/me/avatar` | Account | Multipart form field `avatar`; PNG, JPEG, GIF or WebP, at most 5 MiB | 200 `{"user":<own account>}`; saves a 256×256 PNG and deletes the previous avatar if no account still references it | 415 `"Use a PNG, JPEG, GIF or WebP image."`; 413 `"File is too large."`; 400 malformed multipart or missing/duplicate field |
+| `POST /api/me/avatar` | Account | Multipart form field `avatar`; PNG, JPEG, GIF or WebP, at most 5 MiB | 200 `{"user":<own account>}`; saves a 256×256 PNG and deletes the previous avatar if no account still references it | 415 `"Use a PNG, JPEG, GIF or WebP image."`, or what to do about an image with too many pixels for its kind (below); 413 `"File is too large."`; 400 malformed multipart or missing/duplicate field |
 | `DELETE /api/me/avatar` | Account | None | 200 `{"user":<own account>}`; clears the avatar and deletes its file if no account still references it | Common account errors |
 
 Session revocation sends affected room tabs `{"type":"kicked","reason":"session"}`
@@ -66,7 +66,9 @@ Profile and avatar changes reach live room connections as `user_updated`.
 Avatars are decoded (GIF uses its first frame), center-cropped to a square,
 resized with Catmull–Rom interpolation and re-encoded as PNG. Images wider or
 taller than 8000 pixels, or over 40 megapixels, are rejected before full decode
-with the same 415 error as unsupported or invalid images.
+with the same 415 error as unsupported or invalid images. Progressive JPEG and
+16-bit PNG take several times the memory and may have at most 26 megapixels;
+their 415 says so.
 
 Usernames are 2–12 ASCII letters/digits, optionally separated by single `-`,
 `_` or `.`; stored lowercase and looked up case-insensitively. Passwords are
@@ -149,9 +151,9 @@ All endpoints use the usual admin authentication and JSON error format.
 | Endpoint | Body | Success | Errors |
 |---|---|---|---|
 | `GET /api/admin/rooms` | None | 200 sorted array of `{name,source,connected,offlineSince?,hibernating?,userCount,container?}` for all live rooms; source is `configured`, `registered` or `paired`; connected means the authenticated neko event stream is working; `offlineSince` (unix ms) is present while viewers are told the desktop is offline; `hibernating` is true while the desktop's programs are paused because nobody is in the room; `container` is `running` or `stopped` when container control is enabled and the lookup succeeds (2 s timeout per room); no tokens or addresses | Common admin errors |
-| `POST /api/admin/rooms` | `{"name":"extra","nekoUrl":"http://room-extra:8080"}` | 201 room fields above plus `nekoToken`, returned once | 400 invalid name/URL; 409 `"That room already exists."` (including configured names) |
-| `PATCH /api/admin/rooms/{room}` | `{"nekoUrl":"https://neko.example/prefix"}` | 200 room fields, no token; replaces connection immediately | 400 invalid URL; 404 `"Unknown room."`; 409 configured room |
-| `POST /api/admin/rooms/{room}/token` | None | 200 room fields plus a fresh `nekoToken`, returned once; replaces connection immediately | 404 unknown; 409 configured room |
+| `POST /api/admin/rooms` | `{"name":"extra","nekoUrl":"http://room-extra:8080"}` | 201 room fields above plus `nekoToken`, returned once | 400 invalid name/URL, or an address inside the tunnel's network (`COZYCAST_TUNNEL_NET`), which only pairing gives out; 409 `"That room already exists."` (including configured names) |
+| `PATCH /api/admin/rooms/{room}` | `{"nekoUrl":"https://neko.example/prefix"}` | 200 room fields, no token; replaces connection immediately | 400 invalid URL, or an address inside the tunnel's network; 404 `"Unknown room."`; 409 configured or paired room |
+| `POST /api/admin/rooms/{room}/token` | None | 200 room fields plus a fresh `nekoToken`, returned once; replaces connection immediately | 404 unknown; 409 configured or paired room |
 | `POST /api/admin/rooms/{room}/start` | None | 200 room fields above, with container state read again; starts the configured room's container | 404 `"Unknown room."`; 409 `"This room's container is not managed by the server."`; 502 `"Docker could not start the room."` |
 | `POST /api/admin/rooms/{room}/stop` | None | 200 room fields above, with container state read again; stops the configured room's container with a 10 s grace period | 404 `"Unknown room."`; 409 `"This room's container is not managed by the server."`; 502 `"Docker could not stop the room."` |
 | `DELETE /api/admin/rooms/{room}` | None | 204; unpublishes room and disconnects viewers | 404 unknown; 409 configured room |
@@ -163,6 +165,8 @@ Neko does not need to be reachable at registration; the hub retries.
 The address is write-only: no response returns it, so a room at home does
 not show its address to admins either.
 Configured rooms reject changes with `"This room is managed in COZYCAST_ROOMS."`.
+Paired rooms can only be removed; other changes answer `"This room is connected
+by pairing. Remove it and pair the computer again."`.
 Configuration wins at startup over a stored registration of the same name.
 
 Each token is 32 random bytes encoded as unpadded URL-safe base64. Supply it to
@@ -176,23 +180,25 @@ These APIs register connections only; they do not create containers.
 
 ## Pairing computers
 
-Rooms on other computers (`docs/home-hosting.md`). All answer 503 when
-`COZYCAST_TUNNEL_PORT` is not set.
+Rooms on other computers (`docs/home-hosting.md`). When `COZYCAST_TUNNEL_PORT`
+is not set, the list of requests is empty and all others answer 503.
 
 | Endpoint | Caller | Body | Success | Errors |
 |---|---|---|---|---|
-| `POST /api/nodes/pair` | the computer's agent; 10 per minute per IP | `{"name":"home","nodeKey":"<WireGuard public key, base64>"}` | 201 `{id,secret,hubKey,nonce,tunnelPort,expiresAt}`; the same key while pending gets the same request | 400 invalid name/key; 409 key already paired; 429 too many (20 pending, 3 per IP) |
+| `POST /api/nodes/pair` | the computer's agent; per IP 10 in a burst, then one per minute | `{"name":"home","nodeKey":"<WireGuard public key, base64>"}` | 201 `{id,secret,hubKey,nonce,tunnelPort,expiresAt}`; the same key while pending gets the same request; that of a paired computer is accepted at once, as the room it is | 400 invalid name/key; 429 too many (20 pending, 3 per IP) |
 | `GET /api/nodes/pair/{id}` | the agent, `Authorization: Bearer <secret>` | None | long poll up to 25 s: `{"status":"pending"\|"rejected"\|"expired"}`, or `{"status":"accepted",room,address,hubAddress,network}` | 404 unknown or forgotten |
 | `GET /api/admin/pairing` | admin | None | 200 pending `[{id,name,code,ip,createdAt,expiresAt}]`, oldest first | |
-| `POST /api/admin/pairing/{id}/accept` | admin | `{"name":"room"}` or `{"replace":"paired-room"}` | 200 the room (as in the room list) | 400 invalid name, or neither/both given; 404 no longer waiting; 409 name taken, room not paired, no tunnel address free |
+| `POST /api/admin/pairing/{id}/accept` | admin | `{"name":"room"}` or `{"replace":"paired-room"}` | 200 the room (as in the room list) | 400 invalid name, or neither/both given; 404 no longer waiting; 409 name taken, room not paired, computer already paired as another room, no tunnel address or no media port free |
 | `DELETE /api/admin/pairing/{id}` | admin | None | 204 | 404 no longer waiting |
 
-The code (`XXXX-XXXX`) is never sent to the computer: the agent computes it
+The code (`XXXX-XXXX-XXXX-XXXX`) is never sent to the computer: the agent computes it
 from `hubKey`, its own key and `nonce` (`pairing.Code`), so a swapped key
 shows a different code. Requests expire after 10 minutes; answers are kept 10
 more minutes for the agent to collect. Accepting a new room gives it the next
 free tunnel address and a random neko token; replacing keeps both, and the
-old computer's key stops working at once.
+old computer's key stops working at once. A computer that missed its answer
+asks again and gets it without an admin: it holds only the room's name and
+addresses in the tunnel, which opens to the computer's private key alone.
 
 Inside the tunnel only, at `http://<server tunnel address>/node/config?boot=<id>`,
 a paired computer gets `{"room","nekoToken","mediaPort","publicIp"}` (the
@@ -249,24 +255,28 @@ How far each account has watched which anime (see
 (401 `"Please log in."`), the `watchlog` setting on (404 `"The watchlog is
 off."`), and that the account did not leave the watchlog (403 `"You left the
 watchlog. Take part again in the settings."`). An account that left it is left
-out of everything listed, and an admin's change to its progress is 404 `"Unknown user."`. Shows are `{"id":<AniList id>,"title":"…","titleEnglish":"…","episodes":28|null,"coverUrl":"…","addedAt":<unix s>,"watchUrl":"…","nextEpisode":8|null,"nextAiringAt":<unix s>|null}`:
-`watchUrl` is where it is watched, an episode's page with `{ep}` for its number (`""` if nobody knows), and `nextEpisode` the next to air at `nextAiringAt`, as AniList says;
+out of everything listed, and an admin's change to its progress is 404 `"Unknown user."`. Shows are `{"id":<AniList id>,"title":"…","titleEnglish":"…","episodes":28|null,"coverUrl":"…","addedAt":<unix s>,"watchUrl":"…","pageUrl":"…","pageEpisode":7,"nextEpisode":8|null,"nextAiringAt":<unix s>|null}`:
+`watchUrl` is where it is watched, an episode's page with `{ep}` for its number (`""` if nobody knows), `pageUrl` the page the latest episode, `pageEpisode`, played on in a room (`""` and 0 if none has), and `nextEpisode` the next to air at `nextAiringAt`, as AniList says;
 progress is `{"username":"…","animeId":…,"watched":[[1,4],[6,6]]}`: the episodes someone has watched of a show, as ranges in order.
 
 | Method and path | Caller | Request body | Response | Notable errors |
 |---|---|---|---|---|
 | `GET /api/watchlog` | Account | None | 200 `{"anime":[…],"people":[{"username","nickname","nameColor","avatarUrl"}],"progress":[{"username","animeId","watched":[[1,4],[6,6]],"watchedAt":<unix s>}],"follows":[{"username","animeId","mode","changedAt","locked"}],"with":[{"username","animeId","mode"}],"aliases":[…]}`; shows by title; `watched` is the episodes as ranges, in order; `follows` is the shows on everyone's lists, and how (`planned`, `new`, `following`, `casual`, `dropped`, or `hold`, which can no longer be set); `locked`, on the caller's own, that who they watch it with is fixed; `with` is who the caller watches a show with (`auto`, `yes`), who joined for its last episode (`joined`) and who not by choice (`no`); `aliases` (`[{"alias","animeId"}]`) are the names of files and pages that count as a show; people are the enabled accounts with a list | |
 | `GET /api/watchlog/search?q=<text>` | Account | None | 200 up to 10 shows from AniList, best match first, each with `year` (or `null`) | 400 `"Search for 2 to 100 characters."`; 429 `"Asking AniList too fast. Wait a moment."` (searches and added shows together: 10 in a burst, then one more every 2 seconds); 502 `"AniList did not answer. Try again."`; 503 AniList unavailable |
+| `GET /api/watchlog/link?url=<address>` | Account | None | 200 `{"title":"…","episode":5,"results":[…]}`: what the address of an episode's page says (`episode` is 0 if it does not), and the shows it may be, as from the search; one the name is already linked to comes first | 400 `"Paste the address of an episode's page."`, or an address that does not say the show; 429, 502 and 503 as for search |
 | `POST /api/watchlog/anime` | Account | `{"id":<AniList id>}` | 200 the show, added or refreshed from AniList | 404 `"AniList has no such anime."`; 429 as for search; 502 AniList unreachable |
-| `PUT /api/watchlog/anime/{id}/address` | Account | `{"url":"…"}`: the page of an episode with `{ep}` where its number goes, or of any episode whose address says which (`…/show-episode-5`, `?ep=5`), or `""` for none | 200 the show, its `watchUrl` with `{ep}` | 400 `"Give the address of an episode's page, with {ep} where its number goes."` (not an http(s) address, or no episode in it); 404 `"That show is not on the watchlog."` |
+| `PUT /api/watchlog/anime/{id}/address` | Account | `{"url":"…"}`: the page of an episode with `{ep}` where its number goes, or of any episode whose address says which (`…/show-episode-5`, `?ep=5`), or `""` for none; with `"episode":5` (optional) the page of that episode, whose address need not say which: it becomes `pageUrl` | 200 the show, its `watchUrl` with `{ep}`; the site becomes an anime site | 400 `"The show has no such episode."` (`episode` over 9999 or negative) or `"Give the address of an episode's page, with {ep} where its number goes."` (not an http(s) address, or no episode in it); 404 `"That show is not on the watchlog."` |
 | `DELETE /api/watchlog/anime/{id}` | Admin | None | 204; removes the show from everyone's lists, with their progress in it and the file names matched to it | 403 `"Only admins can remove a show for everyone."`; 404 `"That show is not on the watchlog."` |
 | `DELETE /api/watchlog/aliases/{alias}` | Admin | None | 204; the name no longer means a show, and what plays under it is matched anew | 403 `"Only admins can unlink a name."`; 404 `"That name is not linked to a show."` |
+| `GET /api/watchlog/sites` | Admin | None | 200 `[{"host","anime","addedAt"}]` by host: the sites said to be anime sites (`anime`), whose pages in a room's Firefox are matched to shows, or said not to be; a room asks about others | 403 `"Only admins can change the anime sites."` |
+| `POST /api/watchlog/sites` | Admin | `{"host":"site.example"}`, or the address of a page on it: it is an anime site | 200 all sites, as above | 400 `"Give a site, such as site.example, or the address of a page on it."`; 403 as above |
+| `DELETE /api/watchlog/sites/{host}` | Admin | None | 204; rooms ask about the site again | 403 as above; 404 `"That site is not on the list."` |
 | `PUT /api/watchlog/progress/{animeId}/{username}` | That account, or an admin | `{"from":3,"to":5,"watched":true}`: the episodes 3 to 5 are watched, or with `false` are not; `to` may be left out for one episode | 200 `{"username","animeId","watched":[[1,5]]}`: what is watched now | 400 `"The show has no such episode."` (below 1, `to` below `from`, over 9999, or ticking past the show's episode count); 403 `"You can only change your own progress."`; 404 unknown show or user |
 | `PUT /api/watchlog/follow/{animeId}/{username}` | That account, or an admin | `{"mode":"planned"\|"following"\|"casual"\|"dropped"}`: puts the show on their list, or changes how it is on it | 204 | 400 `"The mode is planned, following, casual or dropped."`; 403 `"You can only change your own progress."`; 404 unknown show or user |
 | `PUT /api/watchlog/with/{animeId}/{username}` | Account | `{"with":true}`: the caller watches the show with that account, and waits for it; `false`, not. Nothing changes for the other | 204 | 400 `"That is you."`; 404 unknown show or user |
 | `PUT /api/watchlog/lock/{animeId}` | Account | `{"locked":true}`: who the caller watches the show with changes by hand only; `false`, by itself again | 204 | 404 `"That show is not on your list."` |
 | `DELETE /api/watchlog/list/{animeId}` | Account | None | 204; the show is off the caller's list, with what they watched of it | |
-| `GET /api/watchlog/history?before=<unix s>` | Account | None | 200 `{"entries":[{"animeId","from","to","count","watchedAt","inRoom","with":["username"]}],"more":false}`: what the caller watched, latest first, 100 at a time (`before` optional); `count` is less than `from` to `to` if some between are not part of it; `with`, who a room marked it for too | |
+| `GET /api/watchlog/history?before=<unix s>` | Account | None | 200 `{"entries":[{"animeId","from","to","count","watchedAt","inRoom","with":["username"]}],"more":false}`: what the caller watched, latest first, 100 at a time or a few more, so that no page ends between entries of one second (`before` optional: the last entry's `watchedAt` for the next page); `count` is less than `from` to `to` if some between are not part of it; `with`, who a room marked it for too | |
 
 ## Invites
 
@@ -289,9 +299,9 @@ successful room join, using the WebSocket `access` query parameter.
 
 | Method and path | Caller | Request | Response | Notable errors |
 |---|---|---|---|---|
-| `GET /api/rooms` | Anyone | No body | 200 array of `{"name":"default","access":"public","userCount":0,"open":true}` ordered by name; `open` means caller may join; hidden rooms appear only if caller may join | 500 on storage failure |
+| `GET /api/rooms` | Anyone | No body | 200 array of `{"name":"default","access":"public","userCount":0,"open":true,"online":true}` ordered by name; `open` means caller may join; `online` that the room's desktop is connected; hidden rooms appear only if caller may join | 500 on storage failure |
 | `GET /api/rooms/{room}/ws?access=<optional temporary invite>` | Anyone admitted by room access rules and bans | WebSocket upgrade with account/anonymous cookies; optional room-bound temporary invite | 101; JSON room protocol, starting with `welcome`; admission denial or an unknown room sends `kicked` and closes with code 4000 | unknown room (`not_found`); cross-origin upgrade rejected; banned/account/verified/invite admission denial |
-| `POST /api/rooms/{room}/media` | Identity currently joined through the room WebSocket with image rights | Multipart form field `file`; PNG, JPEG, GIF, WebP, MP4 or WebM | 204; stores the original file and broadcasts an image/video chat message | 404 `"Unknown room."`; 403 `"Join the room first."` / `"You are not allowed to post images."`; 415 `"Unsupported file type."`; 413 `"File is too large."`; 400 malformed multipart or missing/duplicate field |
+| `POST /api/rooms/{room}/media` | Identity currently joined through the room WebSocket with image rights | Multipart form field `file`; PNG, JPEG, GIF, WebP, MP4 or WebM | 204; stores the file without its metadata (below) and broadcasts an image/video chat message | 404 `"Unknown room."`; 403 `"Join the room first."` / `"You are not allowed to post images."`; 415 `"Unsupported file type."`, or what to do about an image with too many pixels for its kind; 413 `"File is too large."`; 400 malformed multipart or missing/duplicate field; 429 `"You are sending messages too fast."` |
 | `GET /neko/{room}/api/ws?token=<neko token>` | A tab currently in the room, with the neko token the room WebSocket issued to it | WebSocket upgrade; messages follow neko's protocol, except that requests for a capture pipeline (`signal/request`, `signal/video`) always get the room's stream, and the list of the desktop's Downloads folder (`filetransfer/update`) is only passed on, or asked for, with upload rights | neko's messages | 404 unknown room or disallowed path; 403 for a token the server did not issue or whose tab has left; 502 if neko is unavailable; closed when the tab leaves or is kicked |
 | `GET /neko/{room}/api/filetransfer?token=<neko token>&filename=<name>` | Holder of a per-tab neko token with upload rights | A file in the desktop's Downloads folder | The file, always as a download (`Content-Disposition: attachment`, `application/octet-stream`, `nosniff`, `Content-Security-Policy: sandbox`): it is never displayed as a page of this site | 403 `"You are not allowed to download files from the room."` without upload rights; 403 for a token the server did not issue or whose tab has left; upstream errors; 502 if upstream unavailable |
 | `POST /neko/{room}/api/filetransfer` | Holder of a per-tab neko token with upload rights | Query and body follow neko's file-transfer plugin (an upload); its `DELETE` and subpaths are not proxied (the server deletes for a tab, see `file_delete` below) | Upstream response | Upstream auth/permission errors; 404 unknown room or disallowed path; 403 for a token the server did not issue or whose tab has left; 502 if upstream unavailable |
@@ -420,7 +430,8 @@ an additional 64 KiB of multipart overhead, with the file limit checked
 separately. Permission is checked before reading and again before posting.
 Content determines the type and extension; the supplied filename and MIME
 type do not. Chat images undergo a dimension check with the same limits as
-avatars and a full decode (all GIF frames). JPEG, PNG and WebP images are then
+avatars and a full decode (all GIF frames, together at most 100 megapixels;
+GIFs with plain text extensions are refused). JPEG, PNG and WebP images are then
 stored without their metadata (place, time, camera, comments); only the
 orientation and the colour profile are kept, and the picture is not compressed
 again. In MP4, QuickTime and WebM videos the metadata, and in the first two any

@@ -87,11 +87,7 @@ func (s *Store) RedeemPasswordReset(ctx context.Context, token, passwordHash str
 		if err := s.updatePassword(ctx, tx, userID, passwordHash); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", userID); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM legacy_logins WHERE user_id = ?", userID)
-		return err
+		return deleteUserSessions(ctx, tx, userID, nil)
 	})
 	if err != nil {
 		return 0, err

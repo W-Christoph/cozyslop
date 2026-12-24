@@ -122,9 +122,14 @@ func (s *Store) AvatarReferenced(ctx context.Context, name string) (bool, error)
 	return used, err
 }
 
-func (s *Store) UpdatePassword(ctx context.Context, id int64, hash string) error {
+// UpdatePassword changes the password and logs the user out everywhere, as
+// DeleteUserSessions does: anyone who knew the old password is out too.
+func (s *Store) UpdatePassword(ctx context.Context, id int64, hash string, keep []byte) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		return s.updatePassword(ctx, tx, id, hash)
+		if err := s.updatePassword(ctx, tx, id, hash); err != nil {
+			return err
+		}
+		return deleteUserSessions(ctx, tx, id, keep)
 	})
 }
 
@@ -169,11 +174,7 @@ func (s *Store) ResetAdmin(ctx context.Context, hash string) (bool, error) {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL", id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", id); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM legacy_logins WHERE user_id = ?", id)
-		return err
+		return deleteUserSessions(ctx, tx, id, nil)
 	})
 	return created, err
 }

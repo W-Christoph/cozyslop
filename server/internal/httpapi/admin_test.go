@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/http/httptrace"
 	"strings"
 	"sync/atomic"
@@ -736,4 +737,39 @@ func TestAdminRoomRegistrations(t *testing.T) {
 	assertLists(1)
 	a.call(admin, "POST", "/api/admin/rooms", map[string]string{"name": "extra", "nekoUrl": "https://other/neko/"}, 201, &created)
 	assertLists(2)
+}
+
+// Rooms can go while someone fills in or sends their settings.
+func TestAdminRoomSettingsOfRemovedRoom(t *testing.T) {
+	for _, change := range []string{`"stream":"b1000-s67-veryfast"`, `"screen":"1280x720@30"`} {
+		a := newAPITest(t)
+		a.user("root", true)
+		body := strings.NewReader(`{"access":"public",` + change + `}`)
+		r := httptest.NewRequest("PUT", "/api/admin/rooms/default/settings", &callbackBody{body, func() { a.h.Remove("default", "not_found") }})
+		if w := a.serve(a.login("root"), r); w.Code != http.StatusServiceUnavailable || a.h.Room("default") != nil {
+			t.Errorf("%s: status %d", change, w.Code)
+		}
+	}
+}
+
+// A request whose body takes its time does not hold up changes to rooms.
+func TestAdminSlowRoomChange(t *testing.T) {
+	a := newAPITest(t)
+	a.user("root", true)
+	admin := a.login("root")
+	if err := a.st.CreateRegisteredRoom(context.Background(), &store.RegisteredRoom{Name: "extra", NekoURL: "http://neko", NekoToken: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	body, send := io.Pipe()
+	defer send.Close()
+	done := make(chan int)
+	go func() { done <- a.serve(admin, httptest.NewRequest("PATCH", "/api/admin/rooms/extra", body)).Code }()
+	if _, err := io.WriteString(send, "{"); err != nil { // returns once it is read
+		t.Fatal(err)
+	}
+	a.error(admin, "POST", "/api/admin/rooms", map[string]string{"name": "default", "nekoUrl": "http://neko"}, 409, "That room already exists.")
+	send.Close()
+	if code := <-done; code != 400 {
+		t.Fatal("unfinished body:", code)
+	}
 }

@@ -2,7 +2,6 @@
 package auth
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -122,6 +121,9 @@ func (a *Service) ReadOnlyUser(r *http.Request) (*store.User, error) {
 
 // Login checks credentials and starts a session.
 func (a *Service) Login(w http.ResponseWriter, r *http.Request, username, password string) (*store.User, error) {
+	if len(password) > 72 { // nobody's: before the lookup, so that the time taken says nothing
+		return nil, ErrInvalidCredentials
+	}
 	u, err := a.store.UserByUsername(r.Context(), username)
 	if errors.Is(err, store.ErrNotFound) {
 		bcrypt.CompareHashAndPassword(a.dummyHash, []byte(password))
@@ -133,7 +135,7 @@ func (a *Service) Login(w http.ResponseWriter, r *http.Request, username, passwo
 	if !CheckPassword(u, password) || u.Disabled {
 		return nil, ErrInvalidCredentials
 	}
-	return u, a.StartSession(w, r, u)
+	return u, a.startLogin(w, r, u)
 }
 
 // LegacyLogin starts a session for a browser that was logged in to the old
@@ -149,7 +151,17 @@ func (a *Service) LegacyLogin(w http.ResponseWriter, r *http.Request, token stri
 	if err != nil {
 		return nil, err
 	}
-	return u, a.StartSession(w, r, u)
+	return u, a.startLogin(w, r, u)
+}
+
+// startLogin is StartSession for an account that may have changed since it
+// was read: checking the password takes a moment.
+func (a *Service) startLogin(w http.ResponseWriter, r *http.Request, u *store.User) error {
+	err := a.StartSession(w, r, u)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrInvalidCredentials
+	}
+	return err
 }
 
 // legacyTokenHashes returns the hashes a refresh token of the old server may
@@ -174,7 +186,7 @@ func CheckPassword(u *store.User, password string) bool {
 
 func (a *Service) StartSession(w http.ResponseWriter, r *http.Request, u *store.User) error {
 	token := newToken()
-	if err := a.store.CreateSession(r.Context(), hashToken(token), u.ID); err != nil {
+	if err := a.store.CreateLoginSession(r.Context(), hashToken(token), u); err != nil {
 		return err
 	}
 	a.setCookie(w, r, sessionCookie, token, store.SessionTTL)
@@ -191,14 +203,12 @@ func (a *Service) Logout(w http.ResponseWriter, r *http.Request) ([]byte, error)
 	return nil, nil
 }
 
-// LogoutOthers ends every session of u except the request's own, returning
-// the hash to keep for live revocation.
-func (a *Service) LogoutOthers(ctx context.Context, r *http.Request, u *store.User) ([]byte, error) {
-	var keep []byte
+// SessionHash is the stored hash of the request's session, nil without one.
+func SessionHash(r *http.Request) []byte {
 	if c, err := r.Cookie(sessionCookie); err == nil {
-		keep = hashToken(c.Value)
+		return hashToken(c.Value)
 	}
-	return keep, a.store.DeleteUserSessions(ctx, u.ID, keep)
+	return nil
 }
 
 // ClientIP is the address rate limits and anonymous bans apply to. For IPv6

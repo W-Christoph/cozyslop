@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -442,5 +443,41 @@ func TestWatchlogSites(t *testing.T) {
 	if err != nil || len(got) != 3 || got[0].Host != "history.example" || !got[0].Anime || got[0].AddedAt == before[0].AddedAt ||
 		got[1].Host != "old.site.example" || got[1].Anime || got[2].Host != "site.example" || got[2].AddedAt != before[2].AddedAt {
 		t.Fatalf("sites: %v %+v (before %+v)", err, got, before)
+	}
+}
+
+// The next page is asked for by the time of the last entry: no page ends
+// between two entries of one second.
+func TestWatchlogHistoryPages(t *testing.T) {
+	ctx := context.Background()
+	s := newWatchlogWithShow(t)
+	at := int64(1_800_000_000)
+	s.now = func() time.Time { return time.Unix(at, 0) }
+	// Two seconds with two entries each: a room marks the earlier episodes
+	// along with the one that plays.
+	for _, last := range []int{5, 10} {
+		if err := s.SetWatched(ctx, 1, 1, last-4, last-1, true, "manual"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkWatched(ctx, []int64{1}, 1, last); err != nil {
+			t.Fatal(err)
+		}
+		at++
+	}
+	before := int64(1 << 60)
+	for page, want := range [][]int{{6, 10}, {1, 5}, {}} {
+		entries, err := s.History(ctx, 1, before, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []int{}
+		for _, e := range entries {
+			got = append(got, e.From)
+			before = e.WatchedAt
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("page %d starts with episodes %v, want %v", page, got, want)
+		}
 	}
 }

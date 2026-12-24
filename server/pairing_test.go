@@ -208,9 +208,6 @@ func TestPairingEndToEnd(t *testing.T) {
 	if pending[0].Code != shown || pending[0].Name != "home" {
 		t.Fatalf("admin sees %+v, computer shows %s", pending[0], shown)
 	}
-	if !strings.Contains(out.String(), "is plain HTTP") {
-		t.Fatalf("no plain HTTP warning:\n%s", out)
-	}
 	// A name that is taken is refused; the request stays.
 	if code := call("POST", "/api/admin/pairing/"+pending[0].ID+"/accept", map[string]string{"name": "bad name"}, nil); code != 400 {
 		t.Fatal("bad name accepted", code)

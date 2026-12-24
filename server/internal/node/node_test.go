@@ -3,7 +3,11 @@ package node
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -14,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"cozycast/internal/pairing"
 	"cozycast/internal/tunnel"
 )
 
@@ -136,5 +141,159 @@ func TestSettingsAreNoCommands(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "invalid room name or token") {
 		t.Errorf("said: %s", &out)
+	}
+}
+
+func TestProvesItself(t *testing.T) {
+	for hub, want := range map[string]bool{
+		"cozy.example.com":          true,
+		"https://203.0.113.10":      true,
+		"http://127.0.0.1:8080":     true,
+		"http://[::1]:8080":         true,
+		"http://localhost:8080":     true,
+		"http://cozy.example.com":   false,
+		"HTTP://cozy.example.com":   false,
+		"http://203.0.113.10":       false,
+		"http://localhost@evil.com": false,
+		"http://localhost.evil.com": false,
+	} {
+		if got := provesItself(hubURL(hub)); got != want {
+			t.Errorf("%s: %v, want %v", hub, got, want)
+		}
+	}
+}
+
+// impostor answers every address as a server that accepts at once. It
+// returns the code its key gives, and how often it was asked.
+func impostor(t *testing.T) (code func() string, asked *atomic.Int32) {
+	key, err := tunnel.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked = new(atomic.Int32)
+	codes := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if r.Method == http.MethodPost {
+			var req struct{ NodeKey string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Error(err)
+			}
+			nodeKey, err := tunnel.ParseKey(req.NodeKey)
+			if err != nil {
+				t.Error(err)
+			}
+			nonce := []byte("0123456789abcdef")
+			codes <- pairing.Code(key.Public(), nodeKey, nonce)
+			w.WriteHeader(http.StatusCreated)
+			json.NewEncoder(w).Encode(pairAnswer{ID: "x", Secret: "s", HubKey: key.Public().String(),
+				Nonce: base64.StdEncoding.EncodeToString(nonce), TunnelPort: 51820})
+			return
+		}
+		json.NewEncoder(w).Encode(pairStatus{Status: "accepted", Room: "home", Address: "10.77.0.2",
+			HubAddress: "10.77.0.1", Network: "10.77.0.0/24"})
+	}))
+	t.Cleanup(srv.Close)
+	old := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = old })
+	http.DefaultTransport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	}}
+	return func() string { return <-codes }, asked
+}
+
+func pairedState(t *testing.T, dir string) bool {
+	t.Helper()
+	st, err := loadState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Address != "" || st.HubKey != ""
+}
+
+// Over plain HTTP someone in between can answer "accepted". Without the code
+// that the admin sees, the computer does not believe it.
+func TestForgedAcceptance(t *testing.T) {
+	const hub = "http://203.0.113.10"
+	for name, in := range map[string]string{
+		"another code": "0000-1111-2222-3333\n",
+		"no code":      "\n",
+		"yes":          "yes\ny\n",
+		"nobody there": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, asked := impostor(t)
+			dir := t.TempDir()
+			var out bytes.Buffer
+			if err := Pair(context.Background(), Config{Hub: hub, Name: "home", StateDir: dir, Out: &out, In: strings.NewReader(in)}); err == nil {
+				t.Fatal("paired")
+			}
+			if pairedState(t, dir) || asked.Load() != 1 {
+				t.Fatalf("trusted the answer (asked %d times):\n%s", asked.Load(), &out)
+			}
+			if told := strings.Contains(out.String(), "That is not this computer's code"); told != (strings.TrimSpace(in) != "") {
+				t.Errorf("said:\n%s", &out)
+			}
+		})
+	}
+}
+
+func TestConfirmedPairing(t *testing.T) {
+	code, _ := impostor(t)
+	dir := t.TempDir()
+	in, typed := io.Pipe()
+	defer typed.Close()
+	go func() {
+		c := code()
+		fmt.Fprintf(typed, "0000-1111-2222-3333\n %s \n", strings.ToLower(strings.ReplaceAll(c, "-", " ")))
+	}()
+	cfg := Config{Hub: "http://203.0.113.10", Name: "home", StateDir: dir, Out: io.Discard, In: in}
+	if err := Pair(context.Background(), cfg); err != nil || !pairedState(t, dir) {
+		t.Fatalf("not paired: %v", err)
+	}
+	// Once paired there is no question, with a terminal or without.
+	var out bytes.Buffer
+	cfg.In, cfg.Out = nil, &out
+	if err := Pair(context.Background(), cfg); err != nil || out.Len() != 0 {
+		t.Fatalf("paired again: %v\n%s", err, &out)
+	}
+}
+
+// On this same computer nobody is in between: no question, as with HTTPS.
+func TestLoopbackPairsUnasked(t *testing.T) {
+	impostor(t)
+	dir := t.TempDir()
+	if err := Pair(context.Background(), Config{Hub: "http://127.0.0.1:1", Name: "home", StateDir: dir, Out: io.Discard}); err != nil || !pairedState(t, dir) {
+		t.Fatalf("not paired: %v", err)
+	}
+}
+
+// In the background nobody can answer: the agent says what to run, asks the
+// server nothing, and goes on once a terminal has paired the computer.
+func TestBackgroundWaitsForTerminal(t *testing.T) {
+	_, asked := impostor(t)
+	dir := t.TempDir()
+	var out bytes.Buffer
+	cfg := Config{Hub: "http://203.0.113.10", Name: "home", StateDir: dir, Out: &out, RetryEvery: time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := Run(ctx, cfg); err == nil || asked.Load() != 0 || pairedState(t, dir) {
+		t.Fatalf("%v, asked %d times", err, asked.Load())
+	}
+	if n := strings.Count(out.String(), "./cozycast.sh connect http://203.0.113.10\n"); n != 1 {
+		t.Errorf("said %d times what to do:\n%s", n, &out)
+	}
+	done := make(chan error, 1)
+	go func() { done <- Pair(context.Background(), cfg) }()
+	if err := saveState(dir, state{Hub: cfg.Hub, Address: "10.77.0.2"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("still waiting")
 	}
 }

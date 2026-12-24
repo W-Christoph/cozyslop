@@ -21,7 +21,8 @@ On the server:
 On a computer that runs a room for a server elsewhere:
   ./cozycast.sh connect <server> start the room and show the code to accept
                                  under Admin > Rooms, e.g. connect cozy.example.com
-                                 (http://... for a server without HTTPS);
+                                 (http://... for a server without HTTPS:
+                                 then it also asks for the admin's code);
                                  the first time it asks what the room starts
                                  with and writes .env.node
   ./cozycast.sh start | stop | update | status   (start also after changing .env.node)
@@ -459,11 +460,25 @@ connect() {
   set_env .env.node COZYCAST_HUB "$1"
   room_gateway
   get_images node
-  node up -d
-  prune_images
-  echo
-  echo "Below is the agent's log. The first time it shows a code: compare it"
-  echo "under Admin > Rooms on $1 and accept. Ctrl+C stops watching; the room keeps running."
+  case "$1" in
+    [Hh][Tt][Tt][Pp]://*)
+      # Over plain HTTP the agent pairs only with someone here to answer it
+      # (docs/home-hosting.md, The code). On a paired computer this does nothing.
+      # -T: Git Bash on Windows has no terminal that Docker takes.
+      node run --rm --no-deps -T agent pair || die "Nothing is paired. To try again: $0 connect $1"
+      node up -d
+      prune_images
+      echo
+      echo "Below is the agent's log. Ctrl+C stops watching; the room keeps running."
+      ;;
+    *)
+      node up -d
+      prune_images
+      echo
+      echo "Below is the agent's log. The first time it shows a code: compare it"
+      echo "under Admin > Rooms on $1 and accept. Ctrl+C stops watching; the room keeps running."
+      ;;
+  esac
   echo
   node logs -f --tail 20 agent
 }

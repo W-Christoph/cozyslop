@@ -6,6 +6,8 @@
 #   docker compose -f compose.node.yaml logs -f agent
 #
 # or both in one: ./cozycast.sh connect cozy.example.com
+# For a server without HTTPS (http://...) pair in a terminal first, with the
+# script or: docker compose -f compose.node.yaml run --rm agent pair
 #
 # The agent's log shows a code; an admin accepts it under Admin > Rooms.
 # From then on the room reconnects by itself, across restarts of this

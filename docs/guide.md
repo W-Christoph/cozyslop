@@ -244,9 +244,11 @@ computer, in a checkout of this repository:
 
 That is `COZYCAST_HUB=cozy.example.com docker compose -f compose.node.yaml up -d --build`
 followed by the agent's log; afterwards `./cozycast.sh stop`, `start` and
-`status` work there too. A server without HTTPS needs its address with
-`http://` in front. The log shows a code. An admin compares it under
-Admin > Rooms > Requests and accepts; nothing else is copied. The computer reconnects by itself after
+`status` work there too. The log shows a code. An admin compares it under
+Admin > Rooms > Requests and accepts; nothing else is copied. A server
+without HTTPS needs its address with `http://` in front, and `connect` then
+also asks for the code the admin sees, as someone on the way could pose as
+the server ([why](home-hosting.md#the-code)). The computer reconnects by itself after
 restarts on either side. The room cannot reach that computer or its home
 network: it browses through the server, so websites see the server's address.
 

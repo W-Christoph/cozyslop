@@ -34,7 +34,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err = node.Run(ctx, node.Config{
+	cfg := node.Config{
 		Hub:      os.Getenv("COZYCAST_HUB"),
 		Name:     env("COZYCAST_ROOM_NAME", "home"),
 		StateDir: env("COZYCAST_STATE_DIR", "/state"),
@@ -44,7 +44,18 @@ func main() {
 		ProxyListen: env("COZYCAST_PROXY_LISTEN", ":3128"),
 		RoomHost:    env("COZYCAST_ROOM_HOST", "room"),
 		Out:         os.Stdout,
-	})
+	}
+	// "pair" is for a terminal: it asks what pairing over plain HTTP needs to
+	// know, and ends once this computer is paired.
+	if len(os.Args) > 1 && os.Args[1] == "pair" {
+		cfg.In = os.Stdin
+		if err := node.Pair(ctx, cfg); err != nil {
+			fmt.Fprintln(os.Stderr, "Not paired:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	err = node.Run(ctx, cfg)
 	if errors.Is(err, node.ErrRejected) {
 		// Stay up: Docker would only restart it.
 		fmt.Println(err)

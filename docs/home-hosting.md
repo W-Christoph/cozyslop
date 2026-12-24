@@ -64,6 +64,27 @@ Accepted as room "christoph-pc". Tunnel up, room starting.
 Once paired, the agent remembers everything in its volume; later starts
 connect without a code.
 
+For a hub without HTTPS (`http://` in front of the address) this computer has
+to be told the admin's code as well ([why](#the-code)), in a terminal:
+`./cozycast.sh connect http://203.0.113.10` asks for it, as does, before the
+`up`:
+
+```bash
+COZYCAST_HUB=http://203.0.113.10 docker compose -f compose.node.yaml run --rm agent pair
+```
+
+```
+Pairing with http://203.0.113.10 as "home".
+Code: K7F2-9QXD-M3TB-60WN
+Warning: http://203.0.113.10 is plain HTTP: someone on the way could pose as it.
+Ask an admin which code is under Admin > Rooms, by phone or chat, and type
+what they tell you, not the code above.
+The admin's code:
+```
+
+An agent started in the background instead pairs with nobody: its log says
+what to run, and it goes on by itself once that is done.
+
 `./cozycast.sh connect <server>` asks, the first time, what the room
 starts with (desktop size and frame rate, bitrate, stream size, encoder
 speed) and keeps the answers in `.env.node`. The hub does not apply its own
@@ -106,23 +127,30 @@ nonces until a few characters match, but not 80 bits. (An agent from before
 December 2026 shows only the first half; update it.)
 
 With a domain (HTTPS) TLS already proves the hub's identity to the agent.
-Without one nothing does. Comparing the codes protects the hub: its admin
-accepts only the computer that shows the same code. It does not protect the
-lent computer, which takes the answer "accepted" as it comes: someone in
-between can give it themselves, whatever the admin does, and then holds the
-room as the hub would. They see and control its desktop, with the logins in
-its Firefox (an imported desktop brings its own). The home network stays
-out of their reach, as it is out of the hub's. So over plain HTTP, pair only
-across a network you trust, and import a desktop only for a hub with HTTPS.
+Without one, both sides have to compare. The admin accepts only the computer
+that shows the same code, which protects the hub. The lent computer cannot
+rely on the answer "accepted": someone in between can send it themselves,
+whatever the admin does, and would then hold the room as the hub does, with
+the logins in its Firefox. So before it asks for the answer, the agent has
+the host type the code that the admin sees.
+
+- Someone in between can forge all that the server sends, but not make the
+  two codes equal: the agent computes its own from the keys it received, and
+  with a key of theirs the admin's page shows another code, or no request.
+- So the code has to come from the admin's page, by phone or a chat that
+  does not run on this hub. Typing the one the agent shows proves nothing.
+- With the right code the hub's key is the real one, and only the hub can
+  use the tunnel, whatever else was changed on the way.
+- What is left: if the admin opens the page over plain HTTP too, someone in
+  between there as well can change what it shows. Import a desktop, with its
+  logins, only for a hub with HTTPS.
+
+Nothing is asked with HTTPS, for a hub on this same computer (`localhost`),
+or on a computer that is already paired.
 
 The agent uses plain HTTP only when the address says so
-(`http://203.0.113.10`), and warns. It never falls back to it: someone in
-between could force that by blocking HTTPS.
-
-```
-Warning: http://203.0.113.10 is plain HTTP. Compare the code carefully;
-anyone between you and the server could otherwise pose as it.
-```
+(`http://203.0.113.10`). It never falls back to it: someone in between could
+force that by blocking HTTPS.
 
 ### Messages
 

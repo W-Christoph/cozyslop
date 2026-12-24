@@ -6,6 +6,7 @@
 package node
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -25,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"cozycast/internal/egress"
 	"cozycast/internal/fwd"
@@ -46,6 +48,9 @@ type Config struct {
 	// RoomHost is where the room's media port is forwarded to.
 	RoomHost string
 	Out      io.Writer // messages for the person running it
+	// In is where that person answers, nil if nobody can (a container in the
+	// background): then it does not pair over plain HTTP.
+	In io.Reader
 
 	CheckEvery time.Duration // how often the server is asked for settings; 15 s
 	RetryEvery time.Duration // waits after failures; 5 s
@@ -74,6 +79,22 @@ func (c *Config) say(format string, args ...any) {
 
 // Run pairs if needed, then keeps the tunnel up until ctx ends.
 func Run(ctx context.Context, cfg Config) error {
+	st, err := paired(ctx, &cfg)
+	if err != nil {
+		return err
+	}
+	return connect(ctx, &cfg, st)
+}
+
+// Pair only pairs, if that is not done yet: for a terminal, before the agent
+// runs in the background.
+func Pair(ctx context.Context, cfg Config) error {
+	_, err := paired(ctx, &cfg)
+	return err
+}
+
+// paired returns the state of a paired computer, pairing it if needed.
+func paired(ctx context.Context, cfg *Config) (state, error) {
 	if cfg.CheckEvery == 0 {
 		cfg.CheckEvery = 15 * time.Second
 	}
@@ -85,19 +106,35 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	st, err := loadState(cfg.StateDir)
 	if err != nil {
-		return err
+		return st, err
+	}
+	if st.Address == "" && !st.Rejected && cfg.Hub != "" && cfg.In == nil && !provesItself(hubURL(cfg.Hub)) {
+		cfg.say(`Not paired: %[1]s is plain HTTP, so someone on the way could pose as it.
+Pairing asks for the admin's code in a terminal on this computer. Run
+  ./cozycast.sh connect %[1]s
+or, without the script,
+  COZYCAST_HUB=%[1]s docker compose -f compose.node.yaml run --rm agent pair
+Waiting until that is done.`, hubURL(cfg.Hub))
+		// The terminal's own container writes the state.
+		for st.Address == "" && !st.Rejected {
+			if err := sleep(ctx, cfg.RetryEvery); err != nil {
+				return st, err
+			}
+			if st, err = loadState(cfg.StateDir); err != nil {
+				return st, err
+			}
+		}
 	}
 	if st.Rejected {
-		return ErrRejected
+		return st, ErrRejected
 	}
 	if st.Address == "" {
-		if err := pair(ctx, &cfg, &st); err != nil {
-			return err
-		}
-	} else if cfg.Hub != "" && hubURL(cfg.Hub) != st.Hub {
+		return st, pair(ctx, cfg, &st)
+	}
+	if cfg.Hub != "" && hubURL(cfg.Hub) != st.Hub {
 		cfg.say("This computer is paired with %s and stays with it; %s is not used.\nTo change servers: ./cozycast.sh forget, then connect again.", st.Hub, hubURL(cfg.Hub))
 	}
-	return connect(ctx, &cfg, st)
+	return st, nil
 }
 
 func statePath(dir string) string { return filepath.Join(dir, "node.json") }
@@ -152,6 +189,17 @@ func hubURL(hub string) string {
 	return "https://" + hub
 }
 
+// provesItself reports whether nobody in between can pose as the server:
+// with HTTPS, or if it is on this same computer.
+func provesItself(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	return u.Scheme == "https" || u.Hostname() == "localhost" || (err == nil && ip.Unmap().IsLoopback())
+}
+
 type pairAnswer struct {
 	ID         string `json:"id"`
 	Secret     string `json:"secret"`
@@ -180,6 +228,10 @@ func pair(ctx context.Context, cfg *Config, st *state) error {
 		return err
 	}
 	client := &http.Client{Timeout: 40 * time.Second}
+	var typed <-chan string
+	if cfg.In != nil {
+		typed = readLines(ctx, cfg.In)
+	}
 	for {
 		base, ans, err := requestPairing(ctx, client, cfg, key.Public())
 		if err != nil {
@@ -191,12 +243,17 @@ func pair(ctx context.Context, cfg *Config, st *state) error {
 			return errors.New("the server sent an invalid pairing answer")
 		}
 		cfg.say("Pairing with %s as %q.", base, cfg.Name)
-		if strings.HasPrefix(base, "http://") {
-			cfg.say("Warning: %s is plain HTTP. Compare the code carefully;\nanyone between you and the server could otherwise pose as it.", base)
-		}
 		// Computed here, from the keys as this computer received them.
-		cfg.say("Code: %s", pairing.Code(hubKey, key.Public(), nonce))
-		cfg.say("Ask an admin to accept this code under Admin > Rooms. Waiting...")
+		code := pairing.Code(hubKey, key.Public(), nonce)
+		cfg.say("Code: %s", code)
+		if provesItself(base) {
+			cfg.say("Ask an admin to accept this code under Admin > Rooms. Waiting...")
+		} else {
+			if err := confirmCode(ctx, cfg, typed, base, code); err != nil {
+				return err
+			}
+			cfg.say("The codes match. Ask the admin to accept it now. Waiting...")
+		}
 		status, err := waitPairing(ctx, client, cfg, base, ans)
 		if err != nil {
 			return err
@@ -221,6 +278,59 @@ func pair(ctx context.Context, cfg *Config, st *state) error {
 	}
 }
 
+// confirmCode has the person here type the code that the admin sees. Over
+// plain HTTP the answer "accepted" proves nothing: whoever is in between can
+// send it, with a key of their own. But then the admin's page has another
+// code, or none.
+func confirmCode(ctx context.Context, cfg *Config, typed <-chan string, base, code string) error {
+	cfg.say(`Warning: %s is plain HTTP: someone on the way could pose as it.
+Ask an admin which code is under Admin > Rooms, by phone or chat, and type
+what they tell you, not the code above.`, base)
+	for {
+		cfg.say("The admin's code:")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case line, ok := <-typed:
+			switch {
+			case !ok:
+				return errors.New("no code was typed; pairing over plain HTTP needs a terminal: ./cozycast.sh connect " + base)
+			case plainCode(line) == plainCode(code):
+				return nil
+			case plainCode(line) != "":
+				cfg.say(`That is not this computer's code. If it is no typing mistake, or the admin
+sees no request, stop here (Ctrl+C): someone is posing as the server.`)
+			}
+		}
+	}
+}
+
+// plainCode is a code without what people add or leave out when typing it.
+func plainCode(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToUpper(r)
+	}, s)
+}
+
+// readLines sends what is typed until it ends or ctx does.
+func readLines(ctx context.Context, in io.Reader) <-chan string {
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		for sc := bufio.NewScanner(in); sc.Scan(); {
+			select {
+			case lines <- sc.Text():
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return lines
+}
+
 // requestPairing files the request, retrying while the server cannot be
 // reached.
 func requestPairing(ctx context.Context, client *http.Client, cfg *Config, pub tunnel.Key) (string, pairAnswer, error) {
@@ -235,10 +345,10 @@ func requestPairing(ctx context.Context, client *http.Client, cfg *Config, pub t
 		case status == http.StatusCreated:
 			return base, ans, nil
 		case status == http.StatusTooManyRequests:
-			err = errors.New(ans.Error)
-			hinted = true // reached
+			err = fmt.Errorf("%q", ans.Error) // quoted: no control characters
+			hinted = true                     // reached
 		default:
-			return "", ans, fmt.Errorf("the server refused: %s", ans.Error)
+			return "", ans, fmt.Errorf("the server refused: %q", ans.Error)
 		}
 		cfg.say("Cannot reach %s (%v); retrying.", base, err)
 		if !hinted {
@@ -268,7 +378,7 @@ func waitPairing(ctx context.Context, client *http.Client, cfg *Config, base str
 			// Forgotten (the server restarted): ask again.
 			return pairStatus{Status: "expired"}, nil
 		case code != http.StatusOK:
-			return st, fmt.Errorf("the server refused: %s", st.Error)
+			return st, fmt.Errorf("the server refused: %q", st.Error)
 		case st.Status != "pending":
 			return st, nil
 		}

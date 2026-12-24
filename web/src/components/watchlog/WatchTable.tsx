@@ -4,6 +4,7 @@ import { Avatar } from '../ui/Avatar'
 import { Cover } from './AnimeSearch'
 import { ProgressCell } from './ProgressCell'
 import { finished } from './episodes'
+import { escapeClears } from './searchKeys'
 import { together, type Together } from './together'
 import { otherTitle, titleOf } from './titles'
 import styles from './WatchTable.module.css'
@@ -60,9 +61,9 @@ export function WatchTable({ anime, people, self, playing, watchedOf, watchedAt,
           </button>
         ))}
       </div>
-      {anime.length > 8 && (
+      {(anime.length > 8 || filter) && (
         <input class={styles.filter} type="search" placeholder="Filter shows…" aria-label="Filter shows" value={filter}
-          onInput={(e) => setFilter(e.currentTarget.value)} onKeyDown={(e) => e.stopPropagation()} />
+          onInput={(e) => setFilter(e.currentTarget.value)} onKeyDown={(e) => escapeClears(e, filter, () => setFilter(''))} />
       )}
     </div>
     <p class={styles.hint}>Click someone’s progress to tick episodes. Click a show for details.</p>

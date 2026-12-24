@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import type { WatchAnime } from '../../api'
 import { me } from '../../app/state'
 import { Modal } from '../Modal'
+import { WatchlogShow } from '../watchlog/WatchlogShow'
 import { WatchlogView } from '../watchlog/WatchlogView'
 import { useRoomStore, type WatchlogFocus } from './RoomContext'
 
@@ -31,7 +32,7 @@ export function WatchlogWindow({ focus, onClose }: { focus: WatchlogFocus | null
   // Opening an episode changes what everyone watches, as the remote does;
   // the window closes for it to be seen.
   const play = store.rights.value.remote ? (anime: WatchAnime, episode: number) => { store.openWatch(anime.id, episode); onClose() } : undefined
-  const view = <WatchlogView user={user} present={present} version={version} onPlay={play} focus={focus ?? undefined} onClose={onClose}
-    playing={(store.watchProposal.value ?? store.watchPlaying.value)?.animeId || undefined} />
-  return focus ? view : <Modal title="Watchlog" size="xl" onClose={onClose}>{view}</Modal>
+  const shared = { user, present, version, onPlay: play, playing: (store.watchProposal.value ?? store.watchPlaying.value)?.animeId || undefined }
+  return focus ? <WatchlogShow {...shared} animeId={focus.animeId} onClose={onClose} />
+    : <Modal title="Watchlog" size="xl" onClose={onClose}><WatchlogView {...shared} /></Modal>
 }

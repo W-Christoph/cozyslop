@@ -31,7 +31,7 @@ button.cover:hover { filter: brightness(1.1); }
 .where { grid-column: 1 / -1; min-width: 0; padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .address { display: flex; gap: var(--space-2); }
 .address > input { flex: 1; min-width: 0; }
-.addressError { margin-top: var(--space-2); }
+.addressNotice { margin-top: var(--space-2); }
 .note { margin: var(--space-2) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
 .recognised { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); margin-top: var(--space-3); }
 .subLabel { margin: 0; color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; }

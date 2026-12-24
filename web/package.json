@@ -10,7 +10,7 @@
     "test:frontend": "node --test tests/frontend.test.mjs",
     "test:restart": "node --test tests/restart.test.mjs",
     "test:shortcuts": "node --test tests/shortcuts.test.mjs",
-    "test:watchlog": "node --test tests/watchlog.test.mjs",
+    "test:watchlog": "node --test tests/watchlog.test.mjs tests/watchlog-view.test.mjs",
     "test:admin": "node --test tests/admin.test.mjs",
     "test:diagnostics": "node --test tests/diagnostics.test.mjs",
     "test:subtitles": "node --test tests/subtitleDetection.test.mjs",

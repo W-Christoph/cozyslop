@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'preact/hooks'
-import { watchlog, type WatchAnime, type WatchEntry, type WatchPerson } from '../../api'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { errorText, watchlog, type WatchAnime, type WatchEntry, type WatchPerson } from '../../api'
 import { Button } from '../Button'
+import { useRefresh } from '../useRefresh'
 import { Notice } from '../ui/Notice'
 import { Spinner } from '../ui/Spinner'
 import { Cover } from './AnimeSearch'
 import { rangeText } from './episodes'
+import { LoadError } from './LoadError'
 import { titleOf } from './titles'
 import styles from './WatchHistory.module.css'
 
@@ -31,38 +33,77 @@ export function WatchHistory({ anime, people, version, heading, onShow, onUndo }
   const [entries, setEntries] = useState<WatchEntry[] | null>(null)
   const [more, setMore] = useState(false)
   const [error, setError] = useState('')
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.')
-  useEffect(() => {
-    let current = true
-    watchlog.history().then((h) => { if (current) { setEntries(h.entries); setMore(h.more) } }).catch((e) => { if (current) fail(e) })
-    return () => { current = false }
-  }, [version])
-  async function older() {
-    if (!entries?.length) return
+  const [busy, setBusy] = useState(false) // older ones are being asked for
+  const shown = useRef(entries)
+  shown.current = entries
+  const asked = useRef(0) // the latest request for the first page; answers to others are dropped
+  async function load() {
+    const at = ++asked.current
     try {
-      const h = await watchlog.history(entries[entries.length - 1].watchedAt)
-      setEntries([...entries, ...h.entries])
-      setMore(h.more)
+      const h = await watchlog.history()
+      if (at !== asked.current) return
+      const kept = olderThan(shown.current, h)
+      setEntries([...h.entries, ...kept])
+      if (kept.length === 0) setMore(h.more)
+      setError('')
     } catch (e) {
-      fail(e)
+      // What is shown already stays.
+      if (at === asked.current && !shown.current) setError(errorText(e))
     }
   }
-  if (error) return <Notice tone="error">{error}</Notice>
-  if (!entries) return <Spinner label="Loading what you watched…" />
-  return <HistoryDays entries={entries} anime={anime} people={people} heading={heading} onShow={onShow}
-    onUndo={async (e) => { if (await onUndo(e)) setEntries((all) => all && all.filter((x) => x !== e)) }} onMore={more ? () => { void older() } : undefined} />
+  useEffect(() => {
+    void load()
+    return () => { asked.current++ }
+  }, [version])
+  useRefresh(() => { void load() })
+  async function older() {
+    const last = entries?.at(-1)
+    if (!last || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const h = await watchlog.history(last.watchedAt)
+      // Loaded anew or already added to meanwhile: these don't go on from it.
+      const now = shown.current?.at(-1)
+      if (!now || keyOf(now) !== keyOf(last)) return
+      setEntries((all) => all && [...all, ...h.entries])
+      setMore(h.more)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!entries) return error ? <LoadError error={error} onRetry={() => { setError(''); void load() }} /> : <Spinner label="Loading what you watched…" />
+  return <>
+    <HistoryDays entries={entries} anime={anime} people={people} heading={heading} onShow={onShow} busy={busy}
+      onUndo={async (e) => { if (await onUndo(e)) setEntries((all) => all && all.filter((x) => keyOf(x) !== keyOf(e))) }} onMore={more ? () => { void older() } : undefined} />
+    {error && <Notice tone="error" class={styles.error}>{error}</Notice>}
+  </>
 }
 
-export function HistoryDays({ entries, anime, people, heading: Heading = 'h2', onShow, onUndo, onMore }: {
+const keyOf = (e: WatchEntry) => `${e.animeId} ${e.watchedAt} ${e.from} ${e.inRoom}`
+
+// What "Show older" brought stays under a first page loaded anew, unless so
+// much is new that something between the two would be missing.
+function olderThan(entries: WatchEntry[] | null, first: { entries: WatchEntry[]; more: boolean }) {
+  if (!entries || !first.more) return []
+  const end = first.entries[first.entries.length - 1].watchedAt
+  const older = entries.filter((e) => e.watchedAt < end)
+  return older.length < entries.length ? older : []
+}
+
+export function HistoryDays({ entries, anime, people, heading: Heading = 'h2', busy, onShow, onUndo, onMore }: {
   entries: WatchEntry[]
   anime: WatchAnime[]
   people: WatchPerson[]
   heading?: 'h2' | 'h3'
+  busy?: boolean // older ones are being asked for
   onShow: (anime: WatchAnime) => void
   onUndo: (entry: WatchEntry) => void
   onMore?: () => void
 }) {
-  const [sure, setSure] = useState<WatchEntry | null>(null) // undoing many was clicked once
+  const [sure, setSure] = useState('') // undoing many was clicked once: the entry's key
   const shows = new Map(anime.map((a) => [a.id, a]))
   const name = new Map(people.map((p) => [p.username, p.nickname]))
   const days: { name: string; entries: WatchEntry[] }[] = []
@@ -82,7 +123,7 @@ export function HistoryDays({ entries, anime, people, heading: Heading = 'h2', o
             const a = shows.get(e.animeId)!
             const along = e.with.map((u) => name.get(u) ?? u).join(', ')
             return (
-              <li key={`${e.animeId} ${e.watchedAt} ${e.from} ${e.inRoom}`} class={styles.item}>
+              <li key={keyOf(e)} class={styles.item}>
                 <Cover anime={a} size={44} />
                 <div class={styles.body}>
                   <button type="button" class={styles.title} title="Show details" onClick={() => onShow(a)}>{titleOf(a)}</button>
@@ -90,8 +131,8 @@ export function HistoryDays({ entries, anime, people, heading: Heading = 'h2', o
                 </div>
                 <span class={styles.time}>{new Date(e.watchedAt * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
                 {e.count === e.to - e.from + 1
-                  ? <Button size="sm" variant={sure === e ? 'danger' : 'ghost'} title="Not watched after all" aria-label={`Undo ${entryText(e)} of ${titleOf(a)}${sure === e ? ', really' : ''}`}
-                    onClick={() => (e.count > 3 && sure !== e ? setSure(e) : onUndo(e))}>{sure === e ? `Really undo ${e.count}?` : 'Undo'}</Button>
+                  ? <Button size="sm" variant={sure === keyOf(e) ? 'danger' : 'ghost'} title="Not watched after all" aria-label={`Undo ${entryText(e)} of ${titleOf(a)}${sure === keyOf(e) ? ', really' : ''}`}
+                    onClick={() => (e.count > 3 && sure !== keyOf(e) ? setSure(keyOf(e)) : onUndo(e))}>{sure === keyOf(e) ? `Really undo ${e.count}?` : 'Undo'}</Button>
                   : <span />}
               </li>
             )
@@ -99,6 +140,6 @@ export function HistoryDays({ entries, anime, people, heading: Heading = 'h2', o
         </ul>
       </section>
     ))}
-    {onMore && <Button size="sm" onClick={onMore}>Show older</Button>}
+    {onMore && <Button size="sm" disabled={busy} onClick={onMore}>{busy ? 'Loading…' : 'Show older'}</Button>}
   </>
 }

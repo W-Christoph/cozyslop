@@ -8,6 +8,7 @@ import { EpisodeBar } from './EpisodeBar'
 import { FollowSelect, followAbout, modeNames } from './FollowSelect'
 import { countEpisodes, hasEpisode, lastEpisode, rangeText, skipped } from './episodes'
 import { titleOf } from './titles'
+import { WindowError } from './WindowError'
 import styles from './EpisodesDialog.module.css'
 
 const MORE = 24 // episodes offered at a time while a show's length is unknown
@@ -15,13 +16,14 @@ const MORE = 24 // episodes offered at a time while a show's length is unknown
 // The episodes of one show for one person, each to tick and untick: by the
 // person and by admins; everyone else sees them. Nothing in it moves when
 // an episode is ticked: the buttons stay, switched off when they do nothing.
-export function EpisodesDialog({ anime, person, self, watched, editable, mode, onSet, onFollow, onClose }: {
+export function EpisodesDialog({ anime, person, self, watched, editable, mode, error, onSet, onFollow, onClose }: {
   anime: WatchAnime
   person: WatchPerson
   self: boolean // the person is me
   watched: readonly WatchRange[]
   editable: boolean
   mode: WatchMode | null // how it is on their list
+  error?: string // what a change here ran into
   onSet: (from: number, to: number, watched: boolean) => void
   onFollow: (mode: WatchMode) => void
   onClose: () => void
@@ -77,6 +79,7 @@ export function EpisodesDialog({ anime, person, self, watched, editable, mode, o
           {editable && <FollowSelect mode={mode} who={self ? 'you' : person.nickname} onChange={onFollow} />}
         </div>
       )}
+      <WindowError error={error} />
     </Modal>
   )
 }

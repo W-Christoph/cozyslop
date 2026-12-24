@@ -24,7 +24,7 @@ export function ProgressCell({ watched, episodes, mode, label, onOpen }: {
       <span class={`${styles.value} ${done ? styles.done : ''} ${count === 0 ? styles.none : ''}`}>
         {count === 0 ? '—' : episodes ? <>{count}<span class={styles.of}> / {episodes}</span></> : count}
       </span>
-      <EpisodeBar class={`${styles.bar} ${count === 0 ? styles.empty : ''}`} watched={watched} episodes={episodes} />
+      <EpisodeBar class={count === 0 ? styles.empty : undefined} watched={watched} episodes={episodes} />
     </button>
   )
 }

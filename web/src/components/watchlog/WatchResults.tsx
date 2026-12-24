@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { watchlog, type WatchAnime, type WatchLink, type WatchPerson, type Watchlog } from '../../api'
+import { errorText, watchlog, type WatchAnime, type WatchLink, type WatchPerson, type Watchlog } from '../../api'
 import { Button } from '../Button'
 import { Notice } from '../ui/Notice'
 import { LoadingIndicator } from '../ui/Spinner'
@@ -106,7 +106,7 @@ export function LinkResults({ url, ...props }: LinkProps & { url: string }) {
     const timer = window.setTimeout(() => {
       watchlog.link(url)
         .then((found) => { if (current) setLink(found) })
-        .catch((e) => { if (current) setError(e instanceof Error ? e.message : 'Something went wrong.') })
+        .catch((e) => { if (current) setError(errorText(e)) })
         .finally(() => { if (current) setSearching(false) })
     }, 300)
     return () => { current = false; window.clearTimeout(timer) }

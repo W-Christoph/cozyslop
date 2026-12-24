@@ -267,7 +267,7 @@ export const watchlogScenes: Scene[] = [
         anime={show(2, 'Sousou no Frieren', { titleEnglish: 'Frieren: Beyond Journey’s End', nextEpisode: 10, nextAiringAt: now / 1000 + 86400 * 3 + 3600 * 4, watchUrl: address, pageUrl: page ?? '', pageEpisode: page ? 9 : 0 })}
         people={alone ? people.filter((p) => p.username === 'me') : people} watchedOf={(u) => (u === 'me' ? [[1, 8]] : [[1, 9]])} modeOf={() => 'following'}
         names={admin ? ['sousou no frieren', 'frieren beyond journeys end', '[SubsPlease] Sousou no Frieren'] : address ? ['sousou no frieren'] : []} onEpisodes={() => {}} onSet={() => {}} onFollow={() => {}}
-        onAddress={async () => {}} onPlay={() => {}} onRefresh={() => {}} onRemove={() => {}} onClose={() => {}} />
+        onAddress={async (url) => url} onPlay={() => {}} onRefresh={() => {}} onRemove={() => {}} onClose={() => {}} />
     ),
   })),
 ]

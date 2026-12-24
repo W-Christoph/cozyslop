@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { watchlog, type WatchMode } from '../../api'
+import { errorText, watchlog, type WatchMode } from '../../api'
 import { me } from '../../app/state'
 import type { WatchMine, WatchPlaying } from '../../room/protocol'
 import { AnimeSearch } from '../watchlog/AnimeSearch'
@@ -65,7 +65,7 @@ function SheetMode({ animeId, onConfirm }: { animeId: number; onConfirm?: () => 
       if (!current) return
       setOnServer(d.anime.some((a) => a.id === animeId))
       setMode(d.follows.find((f) => f.animeId === animeId && f.username === user?.username)?.mode ?? null)
-    }).catch((e) => { if (current) setError(e instanceof Error ? e.message : 'Something went wrong.') })
+    }).catch((e) => { if (current) setError(errorText(e)) })
     return () => { current = false }
   }, [animeId, user?.username])
   if (!user) return null
@@ -83,7 +83,7 @@ function SheetMode({ animeId, onConfirm }: { animeId: number; onConfirm?: () => 
       await watchlog.setFollow(animeId, user!.username, next)
     } catch (e) {
       setMode(before)
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     }
   }
   return <>

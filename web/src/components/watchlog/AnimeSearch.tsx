@@ -1,18 +1,19 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
-import { watchlog, type WatchAnime } from '../../api'
+import { errorText, watchlog, type WatchAnime } from '../../api'
 import { Icon } from '../ui/Icon'
 import { LoadingIndicator } from '../ui/Spinner'
+import { escapeClears } from './searchKeys'
 import { otherTitle, titleOf } from './titles'
 import styles from './AnimeSearch.module.css'
 
 // What AniList finds for a text, asked once typing pauses; a newer text makes
-// older answers stale.
-export function useAniList(text: string) {
+// older answers stale. With keep, what was found before stays until then.
+export function useAniList(text: string, keep = false) {
   const [results, setResults] = useState<WatchAnime[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
-    setResults([])
+    if (!keep || text.length < 2) setResults([])
     setError('')
     setBusy(false)
     if (text.length < 2) return
@@ -21,7 +22,7 @@ export function useAniList(text: string) {
     const timer = window.setTimeout(() => {
       watchlog.search(text)
         .then((found) => { if (current) setResults(found) })
-        .catch((e) => { if (current) setError(e instanceof Error ? e.message : 'Something went wrong.') })
+        .catch((e) => { if (current) { setResults([]); setError(errorText(e)) } })
         .finally(() => { if (current) setBusy(false) })
     }, 300)
     return () => { current = false; window.clearTimeout(timer) }
@@ -30,38 +31,20 @@ export function useAniList(text: string) {
 }
 
 // A search box for AniList shows, with its results under it. Arrow keys move
-// through them, Enter picks one and Escape closes them.
+// through them, Enter picks one and Escape closes them, then empties the field.
 export function AnimeSearch({ onPick, placeholder = 'Search AniList…', autoFocus = false }: {
   onPick: (anime: WatchAnime) => void
   placeholder?: string
   autoFocus?: boolean
 }) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<WatchAnime[]>([])
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState(0)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const id = useId()
   const text = query.trim()
-  // Asks once typing pauses; a newer search makes older answers stale.
-  useEffect(() => {
-    if (text.length < 2) {
-      setResults([])
-      setError('')
-      return
-    }
-    let current = true
-    const timer = window.setTimeout(() => {
-      setBusy(true)
-      watchlog.search(text)
-        .then((found) => { if (current) { setResults(found); setAt(0); setError('') } })
-        .catch((e) => { if (current) setError(e instanceof Error ? e.message : 'Something went wrong.') })
-        .finally(() => { if (current) setBusy(false) })
-    }, 300)
-    return () => { current = false; window.clearTimeout(timer) }
-  }, [text])
+  const { results, busy, error } = useAniList(text, true)
+  useEffect(() => setAt(0), [results])
   useEffect(() => {
     if (!open) return
     const outside = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
@@ -71,7 +54,6 @@ export function AnimeSearch({ onPick, placeholder = 'Search AniList…', autoFoc
   const pick = (anime: WatchAnime) => {
     onPick(anime)
     setQuery('')
-    setResults([])
     setOpen(false)
   }
   const shown = open && text.length >= 2 && (results.length > 0 || error || !busy)
@@ -85,8 +67,6 @@ export function AnimeSearch({ onPick, placeholder = 'Search AniList…', autoFoc
           onInput={(e) => { setQuery(e.currentTarget.value); setOpen(true) }}
           onFocus={() => setOpen(true)}
           onKeyDown={(e) => {
-            // Keys typed here are not the room's shortcuts.
-            e.stopPropagation()
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
               setOpen(true)
@@ -94,10 +74,7 @@ export function AnimeSearch({ onPick, placeholder = 'Search AniList…', autoFoc
             } else if (e.key === 'Enter' && shown && results[at]) {
               e.preventDefault()
               pick(results[at])
-            } else if (e.key === 'Escape' && open) {
-              e.preventDefault()
-              setOpen(false)
-            }
+            } else escapeClears(e, query, () => (open && text.length >= 2 ? setOpen(false) : setQuery('')))
           }} />
         {busy && <LoadingIndicator />}
       </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { WatchAnime, WatchMode, WatchPerson, WatchRange } from '../../api'
+import { errorText, type WatchAnime, type WatchMode, type WatchPerson, type WatchRange } from '../../api'
 import { Button, ButtonLink } from '../Button'
 import { Modal } from '../Modal'
 import { Avatar } from '../ui/Avatar'
@@ -14,6 +14,7 @@ import { EpisodeBar } from './EpisodeBar'
 import { FollowSelect, modeNames } from './FollowSelect'
 import { countEpisodes, finished, nextEpisode } from './episodes'
 import { otherTitle, titleOf } from './titles'
+import { WindowError } from './WindowError'
 import styles from './ShowDialog.module.css'
 
 // One show with everything to do about it: who has watched how far, with
@@ -22,12 +23,13 @@ import styles from './ShowDialog.module.css'
 // when its next episode airs, its latest episode to open (as the list opens
 // the next) and where it is watched; and, under the cover, the show itself,
 // to bring up to date from AniList or, for admins, remove for everyone.
-export function ShowDialog({ anime, people, self, playing, busy, watchedOf, modeOf, mayChange, mayRemove, names, links, onUnlink, onEpisodes, onSet, onFollow, onAddress, onPlay, onRefresh, onRemove, onClose }: {
+export function ShowDialog({ anime, people, self, playing, busy, error, watchedOf, modeOf, mayChange, mayRemove, names, links, onUnlink, onEpisodes, onSet, onFollow, onAddress, onPlay, onRefresh, onRemove, onClose }: {
   anime: WatchAnime
   people: WatchPerson[] // me, and everyone who has it on their list
   self: string // my username
   playing: boolean // the room is watching it
   busy: boolean // AniList is being asked
+  error?: string // what a change here ran into
   watchedOf: (username: string) => readonly WatchRange[]
   modeOf: (username: string) => WatchMode | null
   mayChange: (username: string) => boolean
@@ -38,7 +40,7 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
   onEpisodes: (person: WatchPerson) => void
   onSet: (username: string, episode: number) => void // ticks one episode
   onFollow: (username: string, mode: WatchMode) => void
-  onAddress: (url: string) => Promise<void> // where it is watched; throws what is wrong with it
+  onAddress: (url: string) => Promise<string> // where it is watched: answers it as it was saved, throws what is wrong with it
   onPlay?: (episode: number) => void // opens the episode in the room's Firefox
   onRefresh: () => void
   onRemove: () => void
@@ -51,20 +53,29 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
     last.current = Date.now()
     onSet(username, episode)
   }
-  const [address, setAddress] = useState(anime.watchUrl ?? '')
+  const known = anime.watchUrl ?? ''
+  const [address, setAddress] = useState(known)
   const [enlarged, setEnlarged] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false) // says so until something else is typed
   const [addressError, setAddressError] = useState('')
-  // Learned in a room meanwhile, or saved as the server writes it.
-  useEffect(() => { setAddress(anime.watchUrl ?? '') }, [anime.watchUrl])
+  // Learned in a room meanwhile; what someone is typing stays.
+  const before = useRef(known)
+  useEffect(() => {
+    if (address.trim() === before.current) setAddress(known)
+    before.current = known
+  }, [known])
   async function saveAddress(e: Event) {
     e.preventDefault()
     setSaving(true)
+    setSaved(false)
     setAddressError('')
     try {
-      await onAddress(address.trim())
+      // As the server writes it, which may be what was saved already.
+      setAddress(await onAddress(address.trim()))
+      setSaved(true)
     } catch (err) {
-      setAddressError(err instanceof Error ? err.message : 'Something went wrong.')
+      setAddressError(errorText(err))
     } finally {
       setSaving(false)
     }
@@ -139,11 +150,12 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
         <div class={styles.where}>
           <h3 class={styles.label}>Where to watch</h3>
           <form class={styles.address} onSubmit={(e) => { void saveAddress(e) }}>
-            <Input type="url" value={address} placeholder="https://…/show-episode-{ep}" aria-label="Address of an episode’s page"
-              onInput={(e) => setAddress(e.currentTarget.value)} />
-            <Button type="submit" disabled={saving || address.trim() === (anime.watchUrl ?? '')}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Input type="url" value={address} placeholder="https://…/show-episode-{ep}" aria-label="Address of an episode’s page" readOnly={saving}
+              onInput={(e) => { setAddress(e.currentTarget.value); setSaved(false) }} />
+            <Button type="submit" disabled={saving || address.trim() === known}>{saving ? 'Saving…' : 'Save'}</Button>
           </form>
-          {addressError && <Notice tone="error" compact class={styles.addressError}>{addressError}</Notice>}
+          {addressError && <Notice tone="error" compact class={styles.addressNotice}>{addressError}</Notice>}
+          {saved && <Notice tone="success" compact class={styles.addressNotice}>Saved.</Notice>}
           <p class={styles.note}>
             {!anime.watchUrl && anime.pageUrl
               ? 'This site’s addresses don’t say the episode, so only the page of the latest one played is known.'
@@ -162,6 +174,7 @@ export function ShowDialog({ anime, people, self, playing, busy, watchedOf, mode
           </div>}
         </div>
       </div>
+      <WindowError error={error} />
       {enlarged && <CoverModal anime={anime} onClose={() => setEnlarged(false)} />}
     </Modal>
   )

@@ -1,0 +1,7 @@
+/* On the window's own colour: the notice's lets the text under it through. */
+.error { position: sticky; z-index: 1; bottom: 0; margin-top: var(--space-4); border-radius: var(--radius-md); background: var(--bg-surface); }
+/* On a phone the whole window scrolls, not its content, which would
+   otherwise hold the notice at its end. */
+@media (max-width: 640px) {
+  div:has(> .error) { overflow: visible; }
+}

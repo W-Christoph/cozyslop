@@ -34,7 +34,7 @@ function ThemePreview({ theme }: { theme: FixedTheme }) {
 }
 
 export function AppearanceSection() {
-  const { theme, accent } = preferences.value
+  const { theme, accent, titleNameInFront } = preferences.value
   const swatches = useRef<HTMLDivElement>(null)
   const shown = resolveTheme(theme)
   // One tab stop for the group; the arrow keys move the choice.
@@ -47,14 +47,14 @@ export function AppearanceSection() {
     swatches.current?.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
   }
   return <>
-    <Section title="Theme" description="Colours of the menus and of the room around the stream.">
-      <ToggleRow title="Same as device" description="Light when your device is in light mode, Midnight otherwise."
+    <Section name="theme" title="Theme" description="Colours of the menus and of the room around the stream.">
+      <ToggleRow name="deviceTheme" title="Same as device" description="Light when your device is in light mode, Midnight otherwise."
         checked={theme === 'system'} onChange={(on) => updatePreferences({ theme: on ? 'system' : shown })} />
       <RadioCards<FixedTheme> name="theme" label="Theme" columns={4} mobileColumns={2} value={shown}
         onChange={(theme) => updatePreferences({ theme })}
         options={themes.map((option) => ({ ...option, preview: <ThemePreview theme={option.value} /> }))} />
     </Section>
-    <Section title="Accent colour" description="Buttons, highlights and whatever is switched on.">
+    <Section name="accent" title="Accent colour" description="Buttons, highlights and whatever is switched on.">
       <div class={styles.accents} role="radiogroup" aria-label="Accent colour" ref={swatches} onKeyDown={move}>
         {accents.map(([value, label]) => (
           <button key={value} type="button" role="radio" aria-checked={accent === value} aria-label={label} title={label}
@@ -65,6 +65,10 @@ export function AppearanceSection() {
         ))}
         <span class={styles.accentName}>{accents.find(([value]) => value === accent)?.[1]}</span>
       </div>
+    </Section>
+    <Section title="Browser tab">
+      <ToggleRow name="titleNameInFront" title="CozyCast first in the tab title" description={'"CozyCast: What is playing" instead of "What is playing - CozyCast".'}
+        checked={titleNameInFront} onChange={(titleNameInFront) => updatePreferences({ titleNameInFront })} />
     </Section>
   </>
 }

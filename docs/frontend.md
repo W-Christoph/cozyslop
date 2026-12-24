@@ -26,8 +26,8 @@ web/src/
                       (navigation left, section right), Section/SettingRow/ToggleRow,
                       Field/Input/Select/Checkbox, Switch, RadioCards, Slider, Badge,
                       Notice, Avatar, EmptyState
-  components/settings/ the personal settings window (account, appearance, chat, room,
-                      anime, shortcuts, notifications); opened through `settingsOpen` in app/state.ts
+  components/settings/ the personal settings window, a component per page, and its search
+                      (`settingsIndex.ts`); opened through `settingsOpen` in app/state.ts
   styles/tokens.css   design tokens (themes, accent colours)
   styles/base.css     element defaults only
 web/public/           static files served at / (svg/, png/, audio/), same paths as CozyCast
@@ -135,6 +135,25 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
 - The room sidebar contains only chat; its toolbar button shows unread messages
   while closed. Avatar cards show identity, remote and sound state
   on hover, focus or tap. The volume track shows its current level.
+
+## Personal settings
+
+Pages go by what a setting is about, not by where it was built: General (My
+account, Appearance, Watchlog while the server keeps one) and In a room
+(Stream, Chat, People, Subtitle cover, Controls). `settingsIndex.ts` lists
+the pages and, for the search, every setting with other words people use for
+it ("lag", "font", "notification"). A new setting needs three things: its row
+on a page with a `name` (or `data-setting` around a group without a row), an
+entry of that name in the index, and good tags. `npm run test:settings` fails
+when one is missing.
+
+The search takes the place of the page while there is something in its field.
+All words have to fit a setting's title, tags or page; if none has them all,
+those with the most come up. A result opens its page, brings the setting into
+view and lights it up (`useFoundSetting`). The page under the search is only
+hidden, so that a profile being edited is not lost. On a touch screen the
+window opens with the focus on the current page, not in the field, which
+would bring up the keyboard.
 
 ## Snapshots
 
@@ -296,7 +315,7 @@ Content Security Policy on reset page loads.
   Escape/Cancel dismisses, and focus returns to the remote input. Keys do
   not reach the desktop while a dialog is open. Ordinary mobile typing
   remains immediate. "Don't ask again" disables `askBeforePaste`, also
-  available as "Ask before pasting into the desktop" in Settings › Room.
+  available as "Ask before pasting into the desktop" in Settings › Controls.
   Like the other personal preferences, it persists in this browser's
   `localStorage`, without account sync. Anything copied on the
   desktop is written to the local clipboard (`clipboard/updated`). Copying

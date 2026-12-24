@@ -154,7 +154,7 @@ effect(() => {
 })
 
 // The settings window, opened from the header and from inside a room.
-export type SettingsSection = 'account' | 'appearance' | 'chat' | 'room' | 'anime' | 'notifications' | 'shortcuts'
+export type SettingsSection = 'account' | 'appearance' | 'watchlog' | 'stream' | 'chat' | 'people' | 'subtitles' | 'controls'
 export const settingsOpen = signal<SettingsSection | null>(null)
 
 effect(() => {

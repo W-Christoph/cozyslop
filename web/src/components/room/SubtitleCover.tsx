@@ -7,7 +7,7 @@ import { useRoomStore } from './RoomContext'
 import styles from './SubtitleCover.module.css'
 
 // A box over part of the picture, blurred or black, for watching without
-// reading the subtitles. Opt in under Settings › Room; a toolbar button shows
+// reading the subtitles. Opt in under Settings › Subtitle cover; a toolbar button shows
 // and hides it. Shown until switched off, also from one room to the next.
 export const coverShown = signal(false)
 

@@ -42,7 +42,7 @@ export function chatViewText(store: RoomStore) {
   const title = store.windowTitle.value
   const heading = offline ? 'The room’s desktop is offline' : paused ? 'Stream paused' : soundOnly ? 'Sound only' : 'Listening'
   const detail = offline ? 'It comes back by itself. Chat still works.'
-    : title || (soundOnly ? 'The picture is off in Settings › Room.' : paused ? 'No video or sound until you listen or watch.' : 'The sound plays; the picture is off.')
+    : title || (soundOnly ? 'The picture is off in Settings › Stream.' : paused ? 'No video or sound until you listen or watch.' : 'The sound plays; the picture is off.')
   return { heading, detail }
 }
 

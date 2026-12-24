@@ -72,7 +72,7 @@ const server = await createServer({
 })
 let backCloses, readableNameColor, cropKeyboard, useDialogFocus, Button, ButtonLink, Modal, Input, FormActions, AvatarChooser, ProfileEditor, SettingsDialog, profileChanged, userIdentity, ChatPanel, MessageGroup, MessageList, ChatPreview, MediaModal, RemoteScreen, AccountRow, NekoClient, KickedScreen, DesktopUploadStatus, PermissionRow, PermissionFields, PermissionTable, BanDate, Notice, blankPermission, config, App, useRoom, useScreenKeyboard, useCameraStrip, VideoArea
 let ChatInput, MessageEditor
-let useDesktopPaste, PasteDialog, useMobileKeyboard, RoomSection, ResetPasswordPage, ResetLinkModal, LoginPage
+let useDesktopPaste, PasteDialog, useMobileKeyboard, ControlsSection, ResetPasswordPage, ResetLinkModal, LoginPage
 let AdminPage, RoomsTab, RoomModal, roomNameError, nekoUrlError, PairingRequests, PairingAnswer
 try {
   ;({ AdminPage } = await server.ssrLoadModule('/src/pages/admin/AdminPage.tsx'))
@@ -86,7 +86,7 @@ try {
   ;({ useDesktopPaste } = await server.ssrLoadModule('/src/components/room/useDesktopPaste.tsx'))
   ;({ PasteDialog } = await server.ssrLoadModule('/src/components/room/PasteDialog.tsx'))
   ;({ useMobileKeyboard } = await server.ssrLoadModule('/src/components/room/useMobileKeyboard.ts'))
-  ;({ RoomSection } = await server.ssrLoadModule('/src/components/settings/RoomSection.tsx'))
+  ;({ ControlsSection } = await server.ssrLoadModule('/src/components/settings/ControlsSection.tsx'))
   ;({ ChatInput } = await server.ssrLoadModule('/src/components/chat/ChatInput.tsx'))
   ;({ MessageEditor } = await server.ssrLoadModule('/src/components/chat/MessageEditor.tsx'))
   ;({ readableNameColor } = await server.ssrLoadModule('/src/components/chat/nameColor.ts'))
@@ -1611,7 +1611,7 @@ test('paste preview preserves whitespace and counts Unicode characters without t
 test('room preferences expose the persisted paste confirmation toggle', (t) => {
   const f = fixture(t)
   f.preferences = { askBeforePaste: true }
-  const tree = f.render(RoomSection, { room: null })
+  const tree = f.render(ControlsSection)
   const toggle = nodes(tree).find(n => n.type?.name === 'ToggleRow' && n.props.title === 'Ask before pasting into the desktop')
   assert.equal(toggle.props.checked, true)
   toggle.props.onChange(false)

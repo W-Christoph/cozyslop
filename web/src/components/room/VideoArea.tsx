@@ -57,7 +57,7 @@ export function VideoArea({ hidden = false, disconnected, error }: { hidden?: bo
           <div class={`${styles.state} ${styles.audio}`} role="status">
             <img src="/svg/volume-up.svg" alt="" />
             <span class={styles.title}>Sound only</span>
-            <span class={styles.detail}>The picture is off. Turn it back on in Settings › Room.</span>
+            <span class={styles.detail}>The picture is off. Turn it back on in Settings › Stream.</span>
           </div>
         ) : null}
       </main>

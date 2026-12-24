@@ -117,7 +117,7 @@ the people list still work when the desktop goes offline.
 
 **Anime.** Turn on **Track anime** under **Admin → Server settings** to
 enable the [watchlog](architecture.md#watchlog). It uses AniList to look up
-shows. Members can opt out under **Settings → Anime**.
+shows. Members can opt out under **Settings → Watchlog**.
 
 ## Reset the admin password
 
@@ -350,16 +350,16 @@ room, but no rebuild. The room desktop's files survive that.
 
 ### Local stream buffering
 
-Settings → Room → Playback → Stream buffer offers Auto (the default), 0.5,
-1, 2, or 4 seconds. The preference is saved per browser and applies to both
-audio and video, including sound-only playback and reconnects. Changes apply
+Settings → Stream → Stream buffer offers Auto (the default), 0.5, 1, 2, or 4
+seconds. The preference is saved per browser and applies to both audio
+and video, including sound-only playback and reconnects. Changes apply
 gradually without restarting the stream.
 
 Extra buffering can smooth short network interruptions, but puts your playback
 behind live: desktop controls feel delayed and chat reactions may arrive ahead
-of the picture. This uses WebRTC's `jitterBufferTarget`, a browser-managed target,
-not a guaranteed reserve or protection against long outages. Browsers without
-support use automatic buffering and show the setting disabled.
+of the picture. This uses WebRTC's `jitterBufferTarget`, a browser-managed
+target, not a guaranteed reserve or protection against long outages. Browsers
+without support use automatic buffering and show the setting disabled.
 
 ## Hibernation
 

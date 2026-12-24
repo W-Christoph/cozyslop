@@ -50,7 +50,7 @@ export function ChatSection() {
         <SectionLabel>Preview</SectionLabel>
         <ChatPreview sized />
       </div>
-      <div class={styles.group}>
+      <div class={styles.group} data-setting="chatStyle">
         <SectionLabel>Message display</SectionLabel>
         <RadioCards<ChatStyle> name="chatStyle" label="Message display" columns={3} value={prefs.chatStyle}
           onChange={(chatStyle) => updatePreferences({ chatStyle })}
@@ -60,7 +60,7 @@ export function ChatSection() {
             { value: 'compact', label: 'Compact', description: 'Time and name on every message.', preview: <MiniChat style="compact" avatars={false} /> },
           ]} />
       </div>
-      <div class={styles.group}>
+      <div class={styles.group} data-setting="chatAvatars">
         <SectionLabel>Profile pictures{compact && <span class={styles.hint}> · not in Compact</span>}</SectionLabel>
         <RadioCards name="chatAvatars" label="Profile pictures" columns={2} mobileColumns={2} disabled={compact}
           value={prefs.chatAvatars && !compact ? 'on' : 'off'}
@@ -71,29 +71,33 @@ export function ChatSection() {
           ]} />
       </div>
       <div>
-        <SettingRow title={`Text size: ${prefs.chatScale}%`} description="Of chat messages.">{null}</SettingRow>
+        <SettingRow name="chatScale" title={`Text size: ${prefs.chatScale}%`} description="Of chat messages.">{null}</SettingRow>
         <Slider label="Chat text size" value={prefs.chatScale} stops={SCALES} format={(value) => `${value}%`}
           onChange={(chatScale) => updatePreferences({ chatScale })} />
       </div>
       <div class={styles.width}>
-        <SettingRow title={`Chat width: ${prefs.chatWidth}%`} description="How much room the chat takes next to the stream.">{null}</SettingRow>
+        <SettingRow name="chatWidth" title={`Chat width: ${prefs.chatWidth}%`} description="How much room the chat takes next to the stream.">{null}</SettingRow>
         <Slider label="Chat width" value={prefs.chatWidth} stops={WIDTHS} format={(value) => `${value}%`}
           onChange={(chatWidth) => updatePreferences({ chatWidth })} />
       </div>
     </Section>
     <Section title="Messages">
-      <ToggleRow title="Join and leave messages" description="A line in chat when someone with an account comes or goes."
+      <ToggleRow name="showLeaveJoinMsg" title="Join and leave messages" description="A line in chat when someone with an account comes or goes."
         checked={prefs.showLeaveJoinMsg} onChange={(showLeaveJoinMsg) => updatePreferences({ showLeaveJoinMsg })} />
-      <ToggleRow title="Load pictures and videos on click" description="Nothing is downloaded until you ask for it. For slow connections."
+      <ToggleRow name="manualLoadMedia" title="Load pictures and videos on click" description="Nothing is downloaded until you ask for it. For slow connections."
         checked={prefs.manualLoadMedia} onChange={(manualLoadMedia) => updatePreferences({ manualLoadMedia })} />
       <div>
-        <SettingRow title={`Picture height: ${prefs.chatMediaHeight ? `up to ${prefs.chatMediaHeight}px` : 'full size'}`} description="Tall pictures and videos are shown smaller. Click one to see all of it.">{null}</SettingRow>
+        <SettingRow name="chatMediaHeight" title={`Picture height: ${prefs.chatMediaHeight ? `up to ${prefs.chatMediaHeight}px` : 'full size'}`} description="Tall pictures and videos are shown smaller. Click one to see all of it.">{null}</SettingRow>
         <Slider label="Picture height in chat" value={prefs.chatMediaHeight || 700} stops={MEDIA_HEIGHTS} format={(value) => value === 700 ? 'Full' : `${value}px`}
           onChange={(value) => updatePreferences({ chatMediaHeight: value === 700 ? 0 : value })} />
       </div>
     </Section>
+    <Section title="Sound">
+      <ToggleRow name="messageSound" title="Message sound" description="Play a sound for new messages while CozyCast is in the background. Mentions of your name always play it."
+        checked={!prefs.muteChatNotification} onChange={(on) => updatePreferences({ muteChatNotification: !on })} />
+    </Section>
     <Section title="Fullscreen">
-      <ToggleRow title="See-through chat in fullscreen" description="Chat floats over the stream and fades away when nothing is said."
+      <ToggleRow name="transparentChat" title="See-through chat in fullscreen" description="Chat floats over the stream and fades away when nothing is said."
         checked={prefs.transparentChat} onChange={(transparentChat) => updatePreferences({ transparentChat })} />
     </Section>
   </>

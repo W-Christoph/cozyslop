@@ -87,7 +87,7 @@ export class RoomStore {
   // Listen in the chat view: sound only for now, without the setting. Ends
   // with watching or pausing; play then means the whole stream again.
   readonly listening = signal(false)
-  private soundOnly = false // the setting (Settings › Room)
+  private soundOnly = false // the setting (Settings › Stream)
   // The last still of the desktop the server sent (a data: URL), while there
   // is no picture: paused, or sound only. Until the first one comes, the
   // last frame of the stream.

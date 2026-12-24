@@ -10,7 +10,6 @@ import { ShowDialog } from '../components/watchlog/ShowDialog'
 import { WatchOthers } from '../components/watchlog/WatchOthers'
 import { HistoryDays } from '../components/watchlog/WatchHistory'
 import { LinkView, ResultsView } from '../components/watchlog/WatchResults'
-import { AnimeSection } from '../components/settings/AnimeSection'
 import { AnimeSites } from '../components/admin/AnimeSites'
 import { fakeRoom, Variants, type Scene } from './scene'
 import styles from './Snapshots.module.css'
@@ -253,7 +252,6 @@ export const watchlogScenes: Scene[] = [
     render: () => <Chat playing={lenin} />,
   },
   { name: 'watch-link-phone', about: 'A pasted address on a phone.', width: 390, surface: 'page', render: () => linkView(pasted({})) },
-  { name: 'settings-anime', about: 'Settings, Anime.', width: 760, surface: 'page', render: () => <AnimeSection /> },
   { name: 'admin-anime-sites', about: 'Admin, server settings: the sites anime are watched on.', width: 760, surface: 'page', render: () => <AnimeSites /> },
   ...[
     { name: 'show-window', about: 'A show’s window, where it is watched learned from the room’s Firefox: the address can be changed here.', address: 'https://site.example/sousou-no-frieren-episode-{ep}' },

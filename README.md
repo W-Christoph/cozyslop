@@ -58,7 +58,7 @@ someone else.
 ![The watchlog suggests episode 4 because Mika is one episode behind and puts Moonrise Radio on hold for Tobi.](docs/images/watchlog.png)
 
 Turn on **Admin → Server settings → Track anime** to get episode suggestions
-from Firefox and VLC. Each member can opt out in **Settings → Anime**.
+from Firefox and VLC. Each member can opt out in **Settings → Watchlog**.
 
 ## Run a film club or invite a friend
 

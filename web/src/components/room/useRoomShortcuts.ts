@@ -36,7 +36,7 @@ export function useRoomShortcuts({ windowOpen, onFullscreen, onChat, onMessage, 
         case 'chat': onChat(); break
         case 'message': onMessage(); break
         case 'users': onUsers(); break
-        case 'settings': settingsOpen.value = 'shortcuts'; break
+        case 'settings': settingsOpen.value = 'controls'; break
       }
     }
     window.addEventListener('keydown', keydown)

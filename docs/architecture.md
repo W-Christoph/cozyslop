@@ -573,7 +573,7 @@ progress, how it is on their list (one's own to change, admins anyone's),
 where it is watched, and its episodes. Its cover there is AniList's larger
 one, its address made from the small one's (`Cover`); not every show has the
 largest, so the next smaller is tried. Shows go by their English title where
-they have one, or by the original one (Settings, Anime; per browser).
+they have one, or by the original one (Settings, Watchlog; per browser).
 
 In a room the same view opens as a window over the stream
 (`WatchlogWindow`, from the toolbar or the sheet of the "Watching" bar at the
@@ -684,7 +684,7 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
   airs, soonest first.
 - A new suggestion saves the previous one first. Turning the setting off
   drops the open suggestion unsaved.
-- An account can leave the watchlog (Settings, Anime, "Take part in the
+- An account can leave the watchlog (Settings, Watchlog, "Take part in the
   watchlog"; `users.watchlog_off`). Then it is as if it were not there:
   rooms do not note what it sees, do not tell it what plays or ask it
   anything, and it has no watchlog button or page; the watchlog leaves it

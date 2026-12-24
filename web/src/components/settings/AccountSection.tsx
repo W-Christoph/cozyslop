@@ -14,10 +14,10 @@ export function AccountSection({ onDirtyChange, profileVersion }: { onDirtyChang
       </EmptyState>
     )
   return <>
-    <Section title="Profile" description="How you appear to others in rooms.">
+    <Section name="profile" title="Profile" description="How you appear to others in rooms.">
       <ProfileEditor key={profileVersion} onDirtyChange={onDirtyChange} />
     </Section>
-    <Section title="Password">
+    <Section name="password" title="Password">
       <ChangePassword />
     </Section>
   </>

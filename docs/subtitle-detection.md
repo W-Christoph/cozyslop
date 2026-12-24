@@ -1,6 +1,6 @@
 # Experimental subtitle detection
 
-Settings → Room → Subtitle cover offers three modes:
+Settings → Subtitle cover offers three modes:
 
 - Always cover: manually positioned covers, with no detection work.
 - Detect region: cover a padded bounding rectangle around text-like rows inside each search box.
@@ -20,7 +20,7 @@ positives. Use manual mode when dependable coverage matters.
 
 One lazy browser worker handles both boxes. Each crop is downscaled, preserving
 aspect ratio, to at most 640 × 240 pixels without upscaling. There is at most one
-request in flight. The detection interval is adjustable in Settings → Room →
+request in flight. The detection interval is adjustable in Settings →
 Subtitle cover from 25 to 250 ms in 25 ms steps, defaulting to 50 ms, and is saved
 per browser. Slow checks increase the interval. Hidden tabs, hidden video, paused playback and audio-only mode do not
 sample. Disabling the feature terminates the worker. Errors or a three-second

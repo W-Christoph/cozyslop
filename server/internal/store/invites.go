@@ -142,7 +142,23 @@ func (s *Store) ReturnAccessInvite(ctx context.Context, code string) error {
 	return err
 }
 
-// RedeemInvite grants an account invite, counting each user's redemption once.
+// InviteRedeemed reports whether the user has redeemed this account invite.
+func (s *Store) InviteRedeemed(ctx context.Context, code string, userID int64) (bool, error) {
+	return inviteRedeemed(ctx, s.db, code, userID)
+}
+
+func inviteRedeemed(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, code string, userID int64) (bool, error) {
+	var redeemed bool
+	err := q.QueryRowContext(ctx,
+		"SELECT EXISTS (SELECT 1 FROM invite_redemptions WHERE code = ? AND user_id = ?)", code, userID).Scan(&redeemed)
+	return redeemed, err
+}
+
+// RedeemInvite grants an account invite, once to each user: redeeming it
+// again succeeds but changes nothing, so that it does not bring back what an
+// admin took away since. The caller checks whether they may still come in.
 func (s *Store) RedeemInvite(ctx context.Context, code string, userID int64) (*Invite, error) {
 	var out *Invite
 	err := s.tx(ctx, func(tx *sql.Tx) error {
@@ -164,27 +180,24 @@ func (s *Store) redeemInvite(ctx context.Context, tx *sql.Tx, code string, userI
 	if err != nil {
 		return nil, err
 	}
-	now := s.unix()
-	if i.Temporary || (i.ExpiresAt != nil && *i.ExpiresAt <= now) {
+	if i.Temporary {
 		return nil, ErrInvalidInvite
 	}
-	var redeemed bool
-	if err := tx.QueryRowContext(ctx,
-		"SELECT EXISTS (SELECT 1 FROM invite_redemptions WHERE code = ? AND user_id = ?)", code, userID).Scan(&redeemed); err != nil {
+	if redeemed, err := inviteRedeemed(ctx, tx, code, userID); err != nil {
+		return nil, err
+	} else if redeemed {
+		return i, nil
+	}
+	if !i.Valid(s.unix()) {
+		return nil, ErrInvalidInvite
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO invite_redemptions (code, user_id) VALUES (?, ?)", code, userID); err != nil {
 		return nil, err
 	}
-	if !redeemed {
-		if !i.Valid(now) {
-			return nil, ErrInvalidInvite
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO invite_redemptions (code, user_id) VALUES (?, ?)", code, userID); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE invites SET uses = uses + 1 WHERE code = ?", code); err != nil {
-			return nil, err
-		}
-		i.Uses++
+	if _, err := tx.ExecContext(ctx, "UPDATE invites SET uses = uses + 1 WHERE code = ?", code); err != nil {
+		return nil, err
 	}
+	i.Uses++
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO room_permissions (room, user_id, invited, remote, image, upload, invite_name)
 		 VALUES (?, ?, 1, ?, ?, ?, ?)

@@ -126,3 +126,78 @@ func TestExpiredInvite(t *testing.T) {
 		t.Fatalf("expired list: %+v", list)
 	}
 }
+
+// What an admin took away stays away when the same invite is opened again;
+// whoever still has it gets in, also once the invite is used up or expired.
+func TestInviteUsedAgain(t *testing.T) {
+	a := newAPITest(t)
+	ctx := context.Background()
+	a.user("root", true)
+	u := a.user("alice", false)
+	a.user("bob", false)
+	admin, alice, bob := a.login("root"), a.login("alice"), a.login("bob")
+	if err := a.st.SaveRoomSettings(ctx, store.RoomSettings{Name: "default", Access: "invite"}); err != nil {
+		t.Fatal(err)
+	}
+	const invalid, taken = "This invite is invalid or has expired.", "You can no longer enter this room with this invite. Ask an admin for access."
+	one := 1
+	for name, maxUses := range map[string]*int{"used up": &one, "uses left": nil} {
+		t.Run(name, func(t *testing.T) {
+			var i inviteResult
+			a.call(admin, "POST", "/api/admin/invites", map[string]any{"room": "default", "remote": true, "maxUses": maxUses}, 201, &i)
+			path := "/api/invites/" + i.Code
+			check := func(used bool) {
+				t.Helper()
+				var got struct {
+					Room      string
+					Temporary bool
+					Used      *bool
+				}
+				a.call(alice, "GET", path, nil, 200, &got)
+				if got.Room != "default" || got.Temporary || got.Used == nil || *got.Used != used {
+					t.Fatalf("check: %+v, want used=%v", got, used)
+				}
+			}
+			permission := func(want store.Permission) {
+				t.Helper()
+				want.Room, want.UserID = "default", u.ID
+				if p, err := a.st.Permission(ctx, "default", u.ID); err != nil || p != want {
+					t.Fatalf("permission: %v %+v, want %+v", err, p, want)
+				}
+			}
+			check(false)
+			a.call(alice, "POST", path+"/redeem", nil, 204, nil)
+			check(true)
+			a.call(alice, "POST", path+"/redeem", nil, 204, nil)
+			if maxUses != nil {
+				a.error(bob, "GET", path, nil, 404, invalid)
+				a.error(a.client(), "GET", path, nil, 404, invalid)
+			}
+
+			// Without the remote they still get in, without the remote.
+			a.call(admin, "PUT", "/api/admin/permissions/default/alice", map[string]any{"invited": true}, 200, nil)
+			check(true)
+			a.call(alice, "POST", path+"/redeem", nil, 204, nil)
+			permission(store.Permission{Invited: true})
+
+			// Banned: the grants stay, but the room is closed to them.
+			a.call(admin, "PUT", "/api/admin/permissions/default/alice", map[string]any{"invited": true, "banned": true}, 200, nil)
+			a.error(alice, "GET", path, nil, 403, taken)
+
+			a.call(admin, "DELETE", "/api/admin/permissions/default/alice", nil, 204, nil)
+			a.error(alice, "GET", path, nil, 403, taken)
+			a.error(alice, "POST", path+"/redeem", nil, 403, taken)
+			permission(store.Permission{})
+
+			// Let in again by an admin, the old invite is harmless again.
+			a.call(admin, "PUT", "/api/admin/permissions/default/alice", map[string]any{"trusted": true}, 200, nil)
+			check(true)
+			a.call(alice, "POST", path+"/redeem", nil, 204, nil)
+			permission(store.Permission{Trusted: true})
+			if got, err := a.st.Invite(ctx, i.Code); err != nil || got.Uses != 1 {
+				t.Fatalf("uses: %v %+v", err, got)
+			}
+			a.call(admin, "DELETE", "/api/admin/permissions/default/alice", nil, 204, nil)
+		})
+	}
+}

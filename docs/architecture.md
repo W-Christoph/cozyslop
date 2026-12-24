@@ -698,7 +698,8 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
 - Anonymous identities survive reconnects; anonymous bans are enforced on the
   server (cookie + IP); chat rate limits apply to everyone.
 - Temporary invites are bound to their room and consumed only on success.
-  Re-redeeming a permanent invite on the same account does not use it up.
+  Re-redeeming a permanent invite on the same account neither uses it up nor
+  grants anything again.
 - Permission, role, ban and account changes reach connected users at once.
 - Global settings (front page message, registration mode) are persisted.
 - Shared imported avatar files are deleted only after their last user

@@ -285,14 +285,15 @@ progress is `{"username":"…","animeId":…,"watched":[[1,4],[6,6]]}`: the epis
 | `POST /api/admin/invites` | Admin | `{"room":"default","temporary":false,"name":"friends","remote":true,"image":false,"upload":false,"maxUses":null,"expiresInMinutes":null}` | 201 invite view; expiry is current time plus minutes × 60 | 404 `"Unknown room."`; 400 name over 64 characters, maximum uses below 1, expiry minutes below 1 or out of range |
 | `GET /api/admin/invites?room=<optional>` | Admin | None | 200 invite view array, including expired/exhausted invites; newest first, then code; all rooms if filter absent/empty | Common admin errors |
 | `DELETE /api/admin/invites/{code}` | Admin | None | 204 | 404 `"This invite is invalid or has expired."` when missing |
-| `GET /api/invites/{code}` | Anyone | None | 200 `{"room":"default","temporary":false}`; does not consume a use | 404 `"This invite is invalid or has expired."` when missing, expired or exhausted |
-| `POST /api/invites/{code}/redeem` | Account | None | 204; grants account invite rights and refreshes live permissions | 404 `"This invite is invalid or has expired."` for missing, temporary, expired or exhausted invites |
+| `GET /api/invites/{code}` | Anyone | None | 200 `{"room":"default","temporary":false,"used":false}`; does not consume a use. `used` is true when the caller's account redeemed this invite before and can still enter the room: then also for an expired or exhausted invite | 404 `"This invite is invalid or has expired."` when missing, expired or exhausted; 403 `"You can no longer enter this room with this invite. Ask an admin for access."` when the caller's account redeemed it before but cannot enter the room now |
+| `POST /api/invites/{code}/redeem` | Account | None | 204; grants account invite rights and refreshes live permissions | 404 `"This invite is invalid or has expired."` for missing, temporary, expired or exhausted invites; 403 as for the check when the account cannot enter the room (rights taken away since, or banned) |
 
 Redeeming an account invite sets `invited`, adds its remote/image/upload
 grants, and preserves existing trust and bans. A non-empty invite name replaces
-the permission's invite name. Each account consumes at most one use per code;
-repeating redemption succeeds even after that account exhausted the invite,
-but still fails after expiry. Temporary invites are consumed only after a
+the permission's invite name. Each account redeems a code once: repeating it
+grants and counts nothing, so it does not bring back what an admin took away,
+and succeeds for as long as the account can enter the room, also when the
+invite is exhausted or expired. Temporary invites are consumed only after a
 successful room join, using the WebSocket `access` query parameter.
 
 ## Rooms, WebSocket and neko

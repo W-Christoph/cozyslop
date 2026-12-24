@@ -6,8 +6,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"cozycast/internal/rights"
 	"cozycast/internal/store"
 )
+
+const inviteTakenError = "You can no longer enter this room with this invite. Ask an admin for access."
 
 type inviteView struct {
 	*store.Invite
@@ -113,14 +116,51 @@ func (s *Server) checkInvite(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, r, err)
 		return
 	}
-	if !i.Valid(time.Now().Unix()) {
+	// Whoever redeemed it already gets in without a use of it, or is told
+	// why not.
+	used := false
+	u, err := s.auth.ReadOnlyUser(r)
+	if err == nil && u != nil {
+		used, err = s.store.InviteRedeemed(r.Context(), i.Code, u.ID)
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	if used {
+		if !s.mayEnter(w, r, i.Room, u) {
+			return
+		}
+	} else if !i.Valid(time.Now().Unix()) {
 		writeError(w, http.StatusNotFound, "This invite is invalid or has expired.")
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Room      string `json:"room"`
 		Temporary bool   `json:"temporary"`
-	}{Room: i.Room, Temporary: i.Temporary})
+		Used      bool   `json:"used"` // by this account, which can still enter
+	}{Room: i.Room, Temporary: i.Temporary, Used: used})
+}
+
+// mayEnter reports whether someone who redeemed an invite can enter its room
+// now, or answers that they cannot: an admin may have taken their access away
+// since, or banned them. The stored settings also cover a room that is
+// removed at the moment.
+func (s *Server) mayEnter(w http.ResponseWriter, r *http.Request, room string, u *store.User) bool {
+	in := rights.Input{User: u, Now: time.Now().Unix()}
+	var err error
+	if in.Room, err = s.store.RoomSettings(r.Context(), room); err == nil {
+		in.Perm, err = s.store.Permission(r.Context(), room, u.ID)
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	if rights.Admit(in) != nil {
+		writeError(w, http.StatusForbidden, inviteTakenError)
+		return false
+	}
+	return true
 }
 
 func (s *Server) redeemInvite(w http.ResponseWriter, r *http.Request) {
@@ -138,5 +178,8 @@ func (s *Server) redeemInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.hub.PermissionsChanged(r.Context(), i.Room, u.ID)
+	if !s.mayEnter(w, r, i.Room, u) {
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

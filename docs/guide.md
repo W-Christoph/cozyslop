@@ -98,7 +98,9 @@ that file, and `./cozycast.sh setup` offers all three.
 **Invites and accounts.** Choose who can register under **Admin → Server settings**.
 Room access is separate. A room can be public, open to accounts, limited to
 verified users or invite-only. Use **Room settings → Invites** to create a
-link with a use limit. Admins can also grant individual permissions, kick
+link with a use limit. An invite gives its permissions to an account once:
+opening it again does not bring back what an admin took away. Another invite,
+or a new account, does; a ban keeps the account out. Admins can also grant individual permissions, kick
 people or ban them.
 
 **The remote.** Whoever holds it controls the desktop with their mouse and

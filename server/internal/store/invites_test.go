@@ -197,8 +197,8 @@ func TestRedeemInvite(t *testing.T) {
 		t.Fatalf("failed redeem permission: %v %+v", err, got)
 	}
 	now = expires
-	if _, err := s.RedeemInvite(ctx, i.Code, alice.ID); !errors.Is(err, ErrInvalidInvite) {
-		t.Fatalf("expired repeat: %v", err)
+	if got, err := s.RedeemInvite(ctx, i.Code, alice.ID); err != nil || got.Uses != 1 {
+		t.Fatalf("expired repeat: %v %+v", err, got)
 	}
 	emptyName := &Invite{Room: "main", Upload: true}
 	if err := s.CreateInvite(ctx, emptyName); err != nil {
@@ -227,6 +227,67 @@ func TestRedeemInvite(t *testing.T) {
 	}
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM invite_redemptions WHERE code = ?", i.Code).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("delete cascades: %v count=%d", err, count)
+	}
+}
+
+// Redeeming an invite again does not undo what an admin did since, with or
+// without uses left. A new invite does.
+func TestRedeemInviteAgainGrantsNothing(t *testing.T) {
+	ctx := context.Background()
+	one := 1
+	for name, maxUses := range map[string]*int{"used up": &one, "uses left": nil} {
+		t.Run(name, func(t *testing.T) {
+			s := openTest(t)
+			u := &User{Username: "alice"}
+			if err := s.CreateUser(ctx, u); err != nil {
+				t.Fatal(err)
+			}
+			i := &Invite{Room: "main", Name: "friends", Remote: true, Image: true, Upload: true, MaxUses: maxUses}
+			if err := s.CreateInvite(ctx, i); err != nil {
+				t.Fatal(err)
+			}
+			if used, err := s.InviteRedeemed(ctx, i.Code, u.ID); err != nil || used {
+				t.Fatalf("redeemed before: %v %v", used, err)
+			}
+			redeem := func(code string) {
+				t.Helper()
+				if got, err := s.RedeemInvite(ctx, code, u.ID); err != nil || got.Uses != 1 {
+					t.Fatalf("redeem: %v %+v", err, got)
+				}
+			}
+			redeem(i.Code)
+			if used, err := s.InviteRedeemed(ctx, i.Code, u.ID); err != nil || !used {
+				t.Fatalf("redeemed after: %v %v", used, err)
+			}
+			check := func(want Permission) {
+				t.Helper()
+				if got, err := s.Permission(ctx, "main", u.ID); err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("permission: %v %+v, want %+v", err, got, want)
+				}
+			}
+			less := Permission{Room: "main", UserID: u.ID, Invited: true, Image: true, InviteName: "other"}
+			none := Permission{Room: "main", UserID: u.ID}
+			for _, p := range []Permission{less, none} {
+				if err := s.SavePermission(ctx, p); err != nil {
+					t.Fatal(err)
+				}
+				redeem(i.Code)
+				check(p)
+			}
+			if err := s.DeletePermission(ctx, "main", u.ID); err != nil {
+				t.Fatal(err)
+			}
+			redeem(i.Code)
+			if list, err := s.ListPermissions(ctx, ""); err != nil || len(list) != 0 {
+				t.Fatalf("permission came back: %v %+v", err, list)
+			}
+			again := &Invite{Room: "main", Remote: true}
+			if err := s.CreateInvite(ctx, again); err != nil {
+				t.Fatal(err)
+			}
+			redeem(again.Code)
+			check(Permission{Room: "main", UserID: u.ID, Invited: true, Remote: true})
+		})
 	}
 }
 

@@ -4,11 +4,39 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"cozycast/internal/store"
 )
+
+// Nobody comes or goes in an empty room to start the wait anew.
+func TestHibernationTriedAgain(t *testing.T) {
+	var asked atomic.Int32
+	desktop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked.Add(1) <= 2 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer desktop.Close()
+	f := newFixture(t, store.RoomSettings{})
+	f.r.mu.Lock()
+	f.r.hibernateURL, f.r.playToken = desktop.URL, "secret"
+	f.h.HibernateAfter = 20 * time.Millisecond
+	f.r.idleLocked()
+	f.r.mu.Unlock()
+	deadline := time.Now().Add(testTimeout)
+	for !f.r.Hibernating() {
+		if time.Now().After(deadline) {
+			t.Fatalf("not hibernating after %d requests", asked.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	requireEqual(t, asked.Load(), 3)
+}
 
 func TestHibernation(t *testing.T) {
 	var mu sync.Mutex

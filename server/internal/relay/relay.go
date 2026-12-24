@@ -205,7 +205,7 @@ func (r *Relay) Join(ctx context.Context, name string, src Source, req Request) 
 		return nil, "", err
 	}
 	rm.add(v)
-	return v, RewriteSDP(pc.LocalDescription().SDP, r.public), nil
+	return v, rewriteSDP(pc.LocalDescription().SDP, r.public), nil
 }
 
 // Answer completes the connection with the tab's answer.
@@ -270,7 +270,7 @@ func (r *Relay) room(name string, src Source) (*room, error) {
 		if err != nil {
 			return nil, err
 		}
-		rm = &room{relay: r, name: name, src: src, video: video, audio: audio, viewers: map[*Viewer]bool{},
+		rm = &room{relay: r, src: src, video: video, audio: audio, viewers: map[*Viewer]bool{},
 			changed: make(chan struct{}), kick: make(chan struct{}, 1), log: r.log.With("room", name)}
 		r.rooms[name] = rm
 	}
@@ -281,23 +281,21 @@ func (r *Relay) room(name string, src Source) (*room, error) {
 // room is one room's stream from neko, shared by its viewers.
 type room struct {
 	relay        *Relay
-	name         string
 	video, audio *webrtc.TrackLocalStaticRTP
 	// The numbering of what is written to video and audio.
 	videoRTP, audioRTP continuity
 	kick               chan struct{} // wakes the stream to check the room's stream setting
 	log                *slog.Logger
 
-	mu       sync.Mutex
-	src      Source
-	viewers  map[*Viewer]bool
-	cancel   context.CancelFunc // of the stream from neko; nil while stopped
-	done     chan struct{}
-	last     chan struct{} // closed when the latest stream, running or not, has ended
-	idle     *time.Timer
-	pli      func() // asks neko for a keyframe; nil until video arrives
-	lastPLI  time.Time
-	upstream bool // connected to neko
+	mu      sync.Mutex
+	src     Source
+	viewers map[*Viewer]bool
+	cancel  context.CancelFunc // of the stream from neko; nil while stopped
+	done    chan struct{}
+	last    chan struct{} // closed when the latest stream, running or not, has ended
+	idle    *time.Timer
+	pli     func() // asks neko for a keyframe; nil until video arrives
+	lastPLI time.Time
 	// playing is the capture pipeline neko says it sends; "" when unknown
 	// or not connected. changed is closed and replaced when it changes.
 	playing string
@@ -490,6 +488,14 @@ type message struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
+// The relay's patience with neko: offerTimeout for its offer, pingTimeout for
+// the answer to the ping sent every pingEvery. Variables for tests.
+var (
+	offerTimeout = 10 * time.Second
+	pingTimeout  = 10 * time.Second
+	pingEvery    = 20 * time.Second
+)
+
 // connect watches the room as neko member RelayID until something fails.
 func (rm *room) connect(ctx context.Context) error {
 	rm.mu.Lock()
@@ -542,6 +548,34 @@ func (rm *room) connect(ctx context.Context) error {
 		return err
 	}
 
+	failed := make(chan error, 1)
+	// A connection that broke without a word: with a tunnel in between, a
+	// room that went away is not noticed otherwise.
+	pingDone := make(chan struct{})
+	go func() {
+		defer close(pingDone)
+		ping := time.NewTicker(pingEvery)
+		defer ping.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ping.C:
+				pingCtx, pingCancel := context.WithTimeout(ctx, pingTimeout)
+				err := conn.Ping(pingCtx)
+				pingCancel()
+				if err != nil {
+					select {
+					case failed <- fmt.Errorf("neko does not answer: %w", err):
+					default:
+					}
+					return
+				}
+			}
+		}
+	}()
+	defer func() { cancel(); <-pingDone }()
+
 	messages := make(chan message)
 	readErr := make(chan error, 1)
 	go func() {
@@ -570,13 +604,12 @@ func (rm *room) connect(ctx context.Context) error {
 			pc.Close()
 		}
 		rm.mu.Lock()
-		rm.pli, rm.upstream = nil, false
+		rm.pli = nil
 		rm.mu.Unlock()
 		rm.setPlaying("")
 	}()
-	failed := make(chan error, 1)
 	answer := func(sdp string) error {
-		err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: RewriteSDP(sdp, src.MediaHost)})
+		err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: rewriteSDP(sdp, src.MediaHost)})
 		if err != nil {
 			return err
 		}
@@ -605,6 +638,9 @@ func (rm *room) connect(ctx context.Context) error {
 	}
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
+	// neko stays silent if it could not start the stream.
+	noOffer := time.NewTimer(offerTimeout)
+	defer noOffer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -613,6 +649,10 @@ func (rm *room) connect(ctx context.Context) error {
 			return err
 		case err := <-failed:
 			return err
+		case <-noOffer.C:
+			if pc == nil {
+				return errors.New("no offer from neko")
+			}
 		case <-check.C:
 			if err := follow(); err != nil {
 				return err
@@ -648,9 +688,6 @@ func (rm *room) connect(ctx context.Context) error {
 				pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) {
 					switch s {
 					case webrtc.PeerConnectionStateConnected:
-						rm.mu.Lock()
-						rm.upstream = true
-						rm.mu.Unlock()
 						rm.log.Info("watching the room for its viewers")
 					case webrtc.PeerConnectionStateFailed:
 						select {
@@ -689,7 +726,7 @@ func (rm *room) connect(ctx context.Context) error {
 				if json.Unmarshal(m.Payload, &c) != nil {
 					continue
 				}
-				c.Candidate = RewriteCandidate(c.Candidate, src.MediaHost)
+				c.Candidate = rewriteCandidate(c.Candidate, src.MediaHost)
 				if pc == nil || pc.RemoteDescription() == nil {
 					pending = append(pending, c)
 					continue
@@ -783,25 +820,25 @@ func (c *continuity) renumber(stream int, p *rtp.Packet, clockRate uint32) (ok b
 	return true
 }
 
-// RewriteSDP points the candidates in an SDP at host: neko's at where the
+// rewriteSDP points the candidates in an SDP at host: neko's at where the
 // relay reaches it (Source.MediaHost), the relay's own at its public
 // address.
-func RewriteSDP(sdp, host string) string {
+func rewriteSDP(sdp, host string) string {
 	if host == "" {
 		return sdp
 	}
 	lines := strings.Split(sdp, "\r\n")
 	for i, line := range lines {
 		if strings.HasPrefix(line, "a=candidate:") {
-			lines[i] = "a=" + RewriteCandidate(strings.TrimPrefix(line, "a="), host)
+			lines[i] = "a=" + rewriteCandidate(strings.TrimPrefix(line, "a="), host)
 		}
 	}
 	return strings.Join(lines, "\r\n")
 }
 
-// RewriteCandidate replaces a candidate's address with host, keeping its
+// rewriteCandidate replaces a candidate's address with host, keeping its
 // port: "candidate:1 1 udp 2130706431 203.0.113.10 52100 typ host".
-func RewriteCandidate(candidate, host string) string {
+func rewriteCandidate(candidate, host string) string {
 	fields := strings.Fields(candidate)
 	if host == "" || len(fields) < 8 || !strings.HasPrefix(fields[0], "candidate:") || fields[6] != "typ" {
 		return candidate

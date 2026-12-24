@@ -1,12 +1,14 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,7 +186,7 @@ func TestWatchSuggestsAndSaves(t *testing.T) {
 	requireEqual(t, g.wait(t, "playing").(playingMsg).Playing != nil, true)
 
 	// Each is asked about themselves alone: yes unless they say no from
-	// 60% on, no unless they say yes from 20%. Who saw less is not asked,
+	// 70% on, no unless they say yes from 20%. Who saw less is not asked,
 	// and nobody, admins too, sees the others.
 	p := lastProposal(t, a)
 	requireEqual(t, p.AnimeID, int64(1))
@@ -717,6 +719,30 @@ func TestWatchAddressFollowsCorrectedEpisode(t *testing.T) {
 	requireEqual(t, f.progress()["alice"], "9")
 }
 
+// Someone leaves the watchlog, and a tab of theirs joins before the hub
+// hears of it: what they saw until then is forgotten all the same.
+func TestLeftWatchlogWhileJoining(t *testing.T) {
+	f, d := newWatchFixture(t)
+	id := f.user("alice")
+	c, a := f.join(id)
+	f.r.Handle(f.ctx, c, ClientMsg{Type: "watching", Watching: true})
+	f.play(d, "Show - 02.mkv", func(second int) {
+		if second == 90 {
+			requireOK(t, f.s.SetWatchlogOff(f.ctx, id.User.ID, true))
+			f.join(id)
+			f.h.UserChanged(f.ctx, id.User.ID)
+		}
+	})
+	for _, m := range a.snapshot() {
+		if m, ok := m.(watchMsg); ok && m.Proposal != nil {
+			t.Fatalf("asked about %+v", m.Proposal)
+		}
+	}
+	f.r.mu.Lock()
+	defer f.r.mu.Unlock()
+	requireEqual(t, f.r.proposal == nil, true)
+}
+
 func TestWatchlogFollowsAiring(t *testing.T) {
 	f, _ := newWatchFixture(t)
 	// Airing, its length not known: AniList knows it now. One that has
@@ -724,13 +750,70 @@ func TestWatchlogFollowsAiring(t *testing.T) {
 	requireOK(t, f.h.Watchlog.SaveAnime(f.ctx, &store.Anime{ID: 1, Title: "Frieren"}))
 	twelve := 12
 	requireOK(t, f.h.Watchlog.SaveAnime(f.ctx, &store.Anime{ID: 5, Title: "Done", Episodes: &twelve}))
-	requireEqual(t, f.h.updateAiring(f.ctx).IsZero(), true) // nothing more announced
+	next, err := f.h.updateAiring(f.ctx)
+	requireOK(t, err)
+	requireEqual(t, next.IsZero(), true) // nothing more announced
 	got, err := f.h.Watchlog.Anime(f.ctx, 1)
 	requireOK(t, err)
 	requireEqual(t, *got.Episodes, 28)
 	ids, err := f.h.Watchlog.AiringAnime(f.ctx)
 	requireOK(t, err)
 	requireEqual(t, len(ids), 0)
+}
+
+// AniList is asked when the watchlog is turned on, again soon after it
+// failed, and after the next episode of a show that was just added.
+func TestAiringIsLookedAtInTime(t *testing.T) {
+	oldRetry, oldLate := airingRetry, airingLate
+	airingRetry, airingLate = 50*time.Millisecond, 0
+	defer func() { airingRetry, airingLate = oldRetry, oldLate }()
+	asked, looks := make(chan struct{}, 100), atomic.Int32{}
+	ani := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if looks.Add(1) == 1 {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+		} else {
+			w.Write([]byte(`{"data":{"Page":{"media":[]}}}`))
+		}
+		asked <- struct{}{}
+	}))
+	defer ani.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	wl, err := store.OpenWatchlog(ctx, ":memory:")
+	requireOK(t, err)
+	defer wl.Close()
+	requireOK(t, wl.SaveAnime(ctx, &store.Anime{ID: 1, Title: "Frieren"}))
+	h := New(nil, t.TempDir(), nil)
+	h.AniList, h.Watchlog = anilist.New(), wl
+	h.AniList.URL = ani.URL
+	done := make(chan struct{})
+	go func() { defer close(done); h.refreshAiring(ctx) }()
+	defer func() { cancel(); <-done }()
+	wait := func(what string) {
+		t.Helper()
+		select {
+		case <-asked:
+		case <-time.After(testTimeout):
+			t.Fatal("AniList was not asked", what)
+		}
+	}
+	select {
+	case <-asked:
+		t.Fatal("AniList was asked with the watchlog off")
+	case <-time.After(50 * time.Millisecond):
+	}
+	h.SetWatchlog(true)
+	wait("when the watchlog was turned on")
+	wait("again after it failed")
+	time.Sleep(3 * airingRetry)
+	h.SetWatchlog(true) // it was on already
+	at, next := time.Now().Add(2*time.Second).Unix(), 2
+	h.ShowSaved(&store.Anime{ID: 2, NextEpisode: &next, NextAiringAt: &at})
+	select {
+	case <-asked:
+		t.Fatal("AniList was asked too soon")
+	case <-time.After(200 * time.Millisecond):
+	}
+	wait("after the added show's episode")
 }
 
 // What people say ahead about marking the episode playing, and how much of

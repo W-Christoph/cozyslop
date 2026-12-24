@@ -66,10 +66,10 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 			err = ErrNotAllowed
 			break
 		}
-		go func() { r.report(c, msg, r.ResetRemote(ctx)) }()
+		go func() { r.report(c, msg, r.neko.ResetControl(ctx)) }()
 		return
 	case "neko_token":
-		go r.sendNekoToken(ctx, c)
+		go r.SendNekoToken(ctx, c)
 		return
 	case "preview":
 		go r.sendPreview(ctx, c)
@@ -127,9 +127,7 @@ func (e *userError) Error() string { return e.msg }
 
 // SendNekoToken issues the tab a neko token (on join, and whenever its neko
 // connection was rejected, e.g. after the room container restarted).
-func (r *Room) SendNekoToken(ctx context.Context, c *Client) { r.sendNekoToken(ctx, c) }
-
-func (r *Room) sendNekoToken(ctx context.Context, c *Client) {
+func (r *Room) SendNekoToken(ctx context.Context, c *Client) {
 	// One request per tab at a time: its answer is also the answer to the
 	// ones that arrive while it waits for the desktop.
 	r.mu.Lock()
@@ -179,7 +177,7 @@ func (r *Room) nekoTokenAnswer(ctx context.Context, c *Client, lost <-chan struc
 		}
 		return nil
 	}
-	return nekoMsg{Type: "neko", Token: token, Path: r.NekoPath}
+	return nekoMsg{Type: "neko", Token: token, Path: "/neko/" + r.Name}
 }
 
 // ---- chat -----------------------------------------------------------------
@@ -441,9 +439,9 @@ func (r *Room) isAdmin(c *Client) bool {
 	return c.m.rights.Admin
 }
 
-// RestartCooldown is how often trusted users may restart a room; admins may
+// restartCooldown is how often trusted users may restart a room; admins may
 // restart it any time.
-const RestartCooldown = time.Hour
+const restartCooldown = time.Hour
 
 // restarter restarts the room's container: through Docker where the server
 // controls it, otherwise by asking the room itself (worker/hibernate.py), if
@@ -471,7 +469,7 @@ func (r *Room) Restart(c *Client) error {
 		r.mu.Unlock()
 		return ErrNotAllowed
 	}
-	if wait := time.Until(r.lastRestart.Add(RestartCooldown)); !rt.Admin && wait > 0 {
+	if wait := time.Until(r.lastRestart.Add(restartCooldown)); !rt.Admin && wait > 0 {
 		r.mu.Unlock()
 		return &userError{fmt.Sprintf("The room was restarted recently. Try again in %d minutes.", int(wait.Minutes())+1)}
 	}

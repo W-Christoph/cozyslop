@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -40,9 +39,8 @@ type DeniedError struct{ Denial rights.Denial }
 func (e *DeniedError) Error() string { return "hub: join denied: " + e.Denial.Reason }
 
 type Room struct {
-	Source   string // immutable runtime source
-	Name     string
-	NekoPath string // public path the browser uses to reach this room's neko
+	Source string // immutable runtime source
+	Name   string
 
 	removed       context.Context
 	removeCancel  context.CancelFunc
@@ -77,6 +75,11 @@ type Room struct {
 	// time be read and applied: an older read never lands on a newer one.
 	// Taken before mu, never while holding it.
 	refreshMu sync.Mutex
+
+	// nekoSettingsMu is held from reading the settings neko enforces until
+	// neko has them, so that neko ends with the newest. Taken before mu,
+	// never while holding it.
+	nekoSettingsMu sync.Mutex
 
 	mu       diag.Mutex
 	settings store.RoomSettings
@@ -125,6 +128,7 @@ type Room struct {
 	sleep        int
 	idleGen      int
 	sleepMu      sync.Mutex // serializes pausing and continuing; not held with mu
+	freezeFailed bool       // the last time; guarded by sleepMu
 
 	// The desktop as tabs were told: offline once neko has been gone for
 	// offlineGrace. offlineSince is when it was lost (or the room started);
@@ -189,7 +193,6 @@ func newRoom(h *Hub, name string, nc *neko.Client) *Room {
 		removed:      removed,
 		removeCancel: removeCancel,
 		Name:         name,
-		NekoPath:     "/neko/" + name,
 		hub:          h,
 		neko:         nc,
 		log:          slog.With("room", name),
@@ -284,6 +287,8 @@ func (r *Room) run(ctx context.Context) {
 		r.mu.Unlock()
 		r.desktopFound()
 		r.reapplyNekoSettings(ctx)
+		// Rights that changed while neko was gone.
+		work.Go(func() { r.checkMembers(ctx) })
 		r.settleSleep()
 	}, r.desktopLost, r.setHost)
 }
@@ -401,20 +406,10 @@ func (r *Room) checkTitle(ctx context.Context) {
 }
 
 func fetchTitle(ctx context.Context, transport http.RoundTripper, url string) string {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
+	status, body, err := askHelper(ctx, transport, http.MethodGet, url, "", titleInterval)
+	if err != nil || status != http.StatusOK {
 		return ""
 	}
-	// The helper sits next to neko, reached the same way.
-	res, err := neko.HTTPClient(titleInterval, transport).Do(req)
-	if err != nil {
-		return ""
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ""
-	}
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
 	return cleanTitle(string(body))
 }
 
@@ -510,13 +505,27 @@ func (r *Room) prepareNeko(ctx context.Context) error {
 			return err
 		}
 	}
-	r.mu.Lock()
-	set := r.settings
-	r.mu.Unlock()
-	if err := r.applyScreen(ctx, set.Screen); err != nil {
-		return err
+	return r.applyNekoSettings(ctx, true, true)
+}
+
+// applyNekoSettings has neko follow the room's settings as they are now:
+// its screen, who may take the remote, or both.
+func (r *Room) applyNekoSettings(ctx context.Context, screen, ownership bool) error {
+	r.nekoSettingsMu.Lock()
+	defer r.nekoSettingsMu.Unlock()
+	set := r.Settings()
+	var screenErr, ownershipErr error
+	if screen {
+		if err := r.applyScreen(ctx, set.Screen); err != nil {
+			screenErr = fmt.Errorf("screen %q: %w", set.Screen, err)
+		}
 	}
-	return r.neko.SetImplicitHosting(ctx, !set.RemoteOwnership)
+	if ownership {
+		if err := r.neko.SetImplicitHosting(ctx, !set.RemoteOwnership); err != nil {
+			ownershipErr = fmt.Errorf("implicit hosting: %w", err)
+		}
+	}
+	return errors.Join(screenErr, ownershipErr)
 }
 
 // applyScreen sets the desktop resolution; "" restores the configured default.
@@ -542,14 +551,8 @@ func (r *Room) applyScreen(ctx context.Context, screen string) error {
 // runs whenever the event stream reconnects, because neko may have
 // restarted (container restart, crash) and come back with its defaults.
 func (r *Room) reapplyNekoSettings(ctx context.Context) {
-	r.mu.Lock()
-	set := r.settings
-	r.mu.Unlock()
-	if err := r.applyScreen(ctx, set.Screen); err != nil {
-		r.log.Warn("reapply neko screen", "err", err)
-	}
-	if err := r.neko.SetImplicitHosting(ctx, !set.RemoteOwnership); err != nil {
-		r.log.Warn("reapply neko implicit hosting", "err", err)
+	if err := r.applyNekoSettings(ctx, true, true); err != nil {
+		r.log.Warn("reapply neko settings", "err", err)
 	}
 }
 
@@ -649,11 +652,20 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error)
 			r.log.Warn("return an invite's use", "err", err)
 		}
 	}()
+	var history []store.ChatMessage
 	for {
 		if err := r.readAccess(ctx, req, &a); err != nil {
 			return nil, err
 		}
 		r.chatMu.Lock()
+		// History is read under chatMu: a chat message is either in it or
+		// broadcast to this client afterwards, never lost or sent twice.
+		// It is read before anything in the room changes: a tab that hangs
+		// up meanwhile leaves no trace.
+		if history, err = r.hub.store.ChatHistory(ctx, r.Name); err != nil {
+			r.chatMu.Unlock()
+			return nil, err
+		}
 		r.mu.Lock()
 		if r.accessGen == a.gen {
 			break
@@ -678,11 +690,14 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error)
 	key := id.Key()
 	m := r.members[key]
 	isNew := m == nil
+	var before User // as the others know them, if they are here
 	if isNew {
 		m = &member{key: key, anonID: id.AnonID, joinedAt: now, clients: make(map[string]*Client)}
 		r.members[key] = m
+	} else {
+		before = r.userLocked(m)
 	}
-	m.user, m.perm = in.User, in.Perm
+	r.setUserLocked(m, in.User, in.Perm)
 	if in.Grant != nil {
 		m.grant = mergeGrant(m.grant, in.Grant)
 	}
@@ -691,14 +706,6 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error)
 	r.clients[c.ID] = c
 	changed := r.recomputeLocked(m)
 
-	// History is read under chatMu: a chat message is either in it or
-	// broadcast to this client afterwards, never lost or sent twice.
-	history, err := r.hub.store.ChatHistory(ctx, r.Name)
-	if err != nil {
-		r.removeClientLocked(c)
-		r.mu.Unlock()
-		return nil, err
-	}
 	if isNew && m.user == nil {
 		m.anonColor = r.anonColorLocked(m, history)
 	}
@@ -722,8 +729,18 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error)
 	var resync []*Client
 	if isNew {
 		r.broadcastLocked(userMsg{Type: "user_joined", User: r.userLocked(m)}, m)
-	} else if changed {
-		resync = r.pushRightsLocked(m)
+	} else {
+		if changed {
+			resync = r.pushRightsLocked(m)
+		}
+		// One more tab that is active and not muted, or an account changed
+		// just now, which applyUser will find nothing new in.
+		if after := r.userLocked(m); after != before {
+			r.broadcastLocked(userMsg{Type: "user_updated", User: after}, nil)
+			if after.Nickname != before.Nickname {
+				resync = m.clientList()
+			}
+		}
 	}
 	wake := r.wakeNeededLocked()
 	r.mu.Unlock()
@@ -731,7 +748,7 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error)
 	if wake {
 		go r.wake()
 	}
-	r.syncNeko(ctx, resync)
+	r.syncNeko(context.WithoutCancel(ctx), resync) // the other tabs', also if this one hangs up
 	r.log.Debug("client joined")
 	return c, nil
 }
@@ -805,13 +822,30 @@ func (r *Room) pushRightsLocked(m *member) []*Client {
 // change is made: it is applied even if whoever made it has hung up.
 func (r *Room) refreshUser(ctx context.Context, userID int64) {
 	ctx = context.WithoutCancel(ctx)
-	key := "u:" + strconv.FormatInt(userID, 10)
-	r.syncNeko(ctx, r.applyUser(ctx, key, userID))
+	r.syncNeko(ctx, r.applyUser(ctx, userID))
+}
+
+// Reading a change that was just made is tried a few times: those in the
+// room would keep what it takes from them. Variables for tests.
+var (
+	readTries = 3
+	readRetry = 200 * time.Millisecond
+)
+
+// readChange is read, tried again if the database fails.
+func readChange[T any](read func() (T, error)) (v T, err error) {
+	for try := 1; ; try++ {
+		if v, err = read(); err == nil || errors.Is(err, store.ErrNotFound) || try >= readTries {
+			return v, err
+		}
+		time.Sleep(readRetry)
+	}
 }
 
 // applyUser is refreshUser without neko: it returns the tabs whose neko
 // member must be updated.
-func (r *Room) applyUser(ctx context.Context, key string, userID int64) []*Client {
+func (r *Room) applyUser(ctx context.Context, userID int64) []*Client {
+	key := "u:" + strconv.FormatInt(userID, 10)
 	r.refreshMu.Lock()
 	defer r.refreshMu.Unlock()
 	r.mu.Lock()
@@ -822,18 +856,18 @@ func (r *Room) applyUser(ctx context.Context, key string, userID int64) []*Clien
 		return nil
 	}
 
-	u, err := r.hub.store.UserByID(ctx, userID)
+	u, err := readChange(func() (*store.User, error) { return r.hub.store.UserByID(ctx, userID) })
 	if errors.Is(err, store.ErrNotFound) || (err == nil && u.Disabled) {
 		r.kick(key, kickedMsg{Type: "kicked", Reason: "deleted"})
 		return nil
 	}
 	if err != nil {
-		r.log.Warn("refresh user", "err", err)
+		r.log.Error("a changed account was not applied", "err", err)
 		return nil
 	}
-	perm, err := r.hub.store.Permission(ctx, r.Name, userID)
+	perm, err := readChange(func() (store.Permission, error) { return r.hub.store.Permission(ctx, r.Name, userID) })
 	if err != nil {
-		r.log.Warn("refresh permission", "err", err)
+		r.log.Error("a changed permission was not applied", "err", err)
 		return nil
 	}
 
@@ -844,19 +878,7 @@ func (r *Room) applyUser(ctx context.Context, key string, userID int64) []*Clien
 		return nil
 	}
 	before := r.userLocked(m)
-	left := u.WatchlogOff != m.user.WatchlogOff
-	m.user, m.perm = u, perm
-	if left {
-		// Out of the watchlog, or back: what plays and the suggestion as
-		// they see them now. The others' views do not change.
-		if u.WatchlogOff {
-			r.watchlogLeftLocked(m)
-		}
-		for _, c := range m.clients {
-			c.send(playingMsg{Type: "playing", Playing: r.watch.playingFor(m)})
-			c.send(watchMsg{Type: "watch", Proposal: r.proposal.viewFor(m)})
-		}
-	}
+	r.setUserLocked(m, u, perm)
 	in := rights.Input{Room: r.settings, User: u, Perm: perm, Grant: m.grant, Now: time.Now().Unix()}
 	if d := rights.Admit(in); d != nil {
 		r.kickLocked(m, kickedMsg{Type: "kicked", Reason: d.Reason, BannedUntil: d.BannedUntil})
@@ -873,6 +895,24 @@ func (r *Room) applyUser(ctx context.Context, key string, userID int64) []*Clien
 	}
 	r.mu.Unlock()
 	return resync
+}
+
+// setUserLocked gives m the account and permission as just read.
+func (r *Room) setUserLocked(m *member, u *store.User, perm store.Permission) {
+	turned := m.user != nil && u.WatchlogOff != m.user.WatchlogOff
+	m.user, m.perm = u, perm
+	if !turned {
+		return
+	}
+	// Out of the watchlog, or back: what plays and the suggestion as they
+	// see them now. The others' views do not change.
+	if u.WatchlogOff {
+		r.watchlogLeftLocked(m)
+	}
+	for _, c := range m.clients {
+		c.send(playingMsg{Type: "playing", Playing: r.watch.playingFor(m)})
+		c.send(watchMsg{Type: "watch", Proposal: r.proposal.viewFor(m)})
+	}
 }
 
 // AnonGrant is what an admin gave an anonymous person in this room.
@@ -930,10 +970,10 @@ func (r *Room) AnonGrants() []AnonGrant {
 func (r *Room) reloadSettings(ctx context.Context) {
 	ctx = context.WithoutCancel(ctx)
 	r.refreshMu.Lock()
-	s, err := r.hub.store.RoomSettings(ctx, r.Name)
+	s, err := readChange(func() (store.RoomSettings, error) { return r.hub.store.RoomSettings(ctx, r.Name) })
 	if err != nil {
 		r.refreshMu.Unlock()
-		r.log.Warn("reload room settings", "err", err)
+		r.log.Error("changed room settings were not applied", "err", err)
 		return
 	}
 
@@ -958,17 +998,14 @@ func (r *Room) reloadSettings(ctx context.Context) {
 			resync = append(resync, r.pushRightsLocked(m)...)
 		}
 	}
+	offline := r.offline
 	r.mu.Unlock()
 	r.refreshMu.Unlock()
 
-	if ownershipChanged {
-		if err := r.neko.SetImplicitHosting(ctx, !s.RemoteOwnership); err != nil {
-			r.log.Warn("set neko implicit hosting", "err", err)
-		}
-	}
-	if screenChanged {
-		if err := r.applyScreen(ctx, s.Screen); err != nil {
-			r.log.Warn("set neko screen", "screen", s.Screen, "err", err)
+	// An offline neko gets them when it is back (reapplyNekoSettings).
+	if (screenChanged || ownershipChanged) && !offline {
+		if err := r.applyNekoSettings(ctx, screenChanged, ownershipChanged); err != nil {
+			r.log.Warn("set neko settings", "err", err)
 		}
 	}
 	r.syncNeko(ctx, resync)
@@ -1074,11 +1111,6 @@ func (r *Room) kickClientLocked(c *Client, msg kickedMsg) {
 	c.kill()
 }
 
-// ResetRemote takes the remote from whoever holds it.
-func (r *Room) ResetRemote(ctx context.Context) error {
-	return r.neko.ResetControl(ctx)
-}
-
 // ---- neko -----------------------------------------------------------------
 
 // NekoToken returns a fresh neko session token for the tab, creating its
@@ -1111,11 +1143,13 @@ func (r *Room) NekoToken(ctx context.Context, c *Client) (string, error) {
 		_ = r.neko.DeleteMember(ctx, c.ID)
 	}
 
+	// Kept even if no answer comes: neko may have made the member all the
+	// same, and would refuse to make it a second time.
 	password := randomID() + randomID()
+	c.nekoPassword = password
 	if err := r.neko.CreateMember(ctx, c.ID, password, r.nekoProfile(c)); err != nil {
 		return "", fmt.Errorf("create neko member: %w", err)
 	}
-	c.nekoPassword = password
 	token, err := r.neko.Login(ctx, c.ID, password)
 	if err != nil {
 		return "", err
@@ -1260,9 +1294,16 @@ func (r *Room) pinStreamLocked(before string) {
 	}
 }
 
-// syncNeko pushes current rights and names to the tabs' neko members.
+// syncNeko pushes current rights and names to the tabs' neko members. An
+// offline neko is not waited for: checkMembers does it when neko is back.
 func (r *Room) syncNeko(ctx context.Context, clients []*Client) {
 	for _, c := range clients {
+		r.mu.Lock()
+		offline := r.offline
+		r.mu.Unlock()
+		if offline {
+			return
+		}
 		c.nekoMu.Lock()
 		if c.nekoPassword != "" {
 			if err := r.neko.UpdateProfile(ctx, c.ID, r.nekoProfile(c)); err != nil && !errors.Is(err, neko.ErrNotFound) {

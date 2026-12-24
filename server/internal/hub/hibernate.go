@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"time"
-
-	"cozycast/internal/neko"
 )
 
 // Hibernation: once nobody has been in a room for Hub.HibernateAfter, the
@@ -41,11 +39,11 @@ func (r *Room) Hibernating() bool {
 // idleLocked starts the wait for hibernation if the room is empty. Every
 // time it empties the wait starts over.
 func (r *Room) idleLocked() {
+	r.idleGen++
 	after := r.hub.HibernateAfter
 	if after <= 0 || r.hibernateURL == "" || len(r.members) > 0 {
 		return
 	}
-	r.idleGen++
 	gen := r.idleGen
 	time.AfterFunc(after, func() { r.hibernate(gen) })
 }
@@ -82,10 +80,20 @@ func (r *Room) hibernate(gen int) {
 		return
 	}
 	if err := r.desktopPrograms(r.removed, "freeze"); err != nil {
-		// Unreachable, or a room image from before the helper.
-		r.log.Warn("hibernate", "err", err)
+		// Unreachable, or a room image from before the helper, which fails
+		// each time: said once.
+		if !r.freezeFailed {
+			r.log.Warn("hibernate", "err", err)
+		}
+		r.freezeFailed = true
+		r.mu.Lock()
+		if r.removed.Err() == nil {
+			r.idleLocked() // tried again after another wait
+		}
+		r.mu.Unlock()
 		return
 	}
+	r.freezeFailed = false
 	r.mu.Lock()
 	r.sleep = sleepFrozen
 	r.mu.Unlock()
@@ -138,20 +146,12 @@ func (r *Room) wake() {
 // (worker/hibernate.py) to "freeze" or "thaw" the desktop's programs, or to
 // "restart" the room.
 func (r *Room) desktopPrograms(ctx context.Context, action string) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.hibernateURL+"/"+action, nil)
+	status, _, err := askHelper(ctx, r.neko.Transport(), http.MethodPost, r.hibernateURL+"/"+action, r.playToken, 5*time.Second)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+r.playToken)
-	res, err := neko.HTTPClient(0, r.neko.Transport()).Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("hibernate helper: %s", res.Status)
+	if status != http.StatusNoContent {
+		return fmt.Errorf("hibernate helper: %d", status)
 	}
 	return nil
 }

@@ -92,8 +92,9 @@ What ends that is taking away their remote right and restarting the room.
   retains it; it is never sent to clients. After deleting session rows, the
   HTTP layer tells the hub to remove matching tabs across all rooms with
   kick reason `session` and close code 4000, using the ordinary kick cleanup
-  for neko members and proxy connections. Authentication just before a
-  revocation followed by a join just after it can still admit a tab.
+  for neko members and proxy connections. A join reads session, account and
+  rights again itself, and once more if something was revoked meanwhile, so
+  a tab that authenticated just before a revocation is not let in after it.
 - Login and registration are rate limited per IP (for IPv6, here and for
   bans, per /64 network: a home or phone has a whole one). With
   `COZYCAST_TRUST_PROXY=true`, the client IP is the last entry of the last
@@ -328,6 +329,8 @@ within 5 seconds of starting), the room tells every tab the desktop is offline
 (`desktop` message, `welcome.desktop`) and stops issuing neko tokens; shorter
 drops stay silent. The observer's next successful connect announces it online
 again, and tabs ask for a token at once instead of waiting for their backoff.
+An offline neko is not sent changed rights and settings; it gets them when
+the observer is back.
 Admins see the time it went offline in the Rooms tab.
 
 ## Tunnel
@@ -506,7 +509,8 @@ When the last person leaves, the room waits `COZYCAST_HIBERNATE_AFTER`
 (SIGSTOP) every process of the desktop's user except neko, the X server and
 PulseAudio. A join sends `POST /thaw` (SIGCONT) unless the server knows the
 programs to be running; it does not know after its own start, so the first
-join after one always does. A desktop that connects (again) is treated the
+join after one always does. A freeze that failed is tried again after another
+wait. A desktop that connects (again) is treated the
 same: continued for the people in the room, or the wait starts. Requests
 are serialized per room, and a join during a freeze is continued after it.
 neko is never paused, so nothing in the join itself waits for this. The
@@ -674,7 +678,8 @@ top of the chat): it knows who is there, and the show that plays comes first. Ro
 - AniList's next episode to air and its time are kept with each show
   (`next_episode`, `next_airing_at`). The server asks AniList again about
   the shows that still air (length unknown, or an episode announced) every
-  six hours, and a quarter of an hour after one of their episodes airs. A
+  six hours, a quarter of an hour after one of their episodes airs, when the
+  watchlog is turned on, and ten minutes after AniList did not answer. A
   show whose next episode is not out yet is under "Waiting", with when it
   airs, soonest first.
 - A new suggestion saves the previous one first. Turning the setting off

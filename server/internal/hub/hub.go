@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -41,7 +42,8 @@ type Hub struct {
 	// does. Set before Start.
 	Diagnostics *diag.Store
 
-	watchlog atomic.Bool // the watchlog is on: rooms follow what is played
+	watchlog atomic.Bool    // the watchlog is on: rooms follow what is played
+	airingAt chan time.Time // when refreshAiring should look (lookAtAiring)
 
 	store    *store.Store
 	mediaDir string       // chat images and videos
@@ -91,7 +93,7 @@ type RoomConfig struct {
 
 func New(s *store.Store, mediaDir string, rooms []RoomConfig) *Hub {
 	h := &Hub{store: s, mediaDir: mediaDir, rooms: make(map[string]*Room),
-		removing: make(map[string]chan struct{}), log: slog.Default()}
+		removing: make(map[string]chan struct{}), airingAt: make(chan time.Time, 16), log: slog.Default()}
 	for _, rc := range rooms {
 		h.rooms[rc.Name] = h.makeRoom(rc)
 	}
@@ -141,7 +143,12 @@ func (h *Hub) People() (int, bool) {
 // SetWatchlog turns following what is played in the rooms on or off (the
 // watchlog setting). Turned off, rooms forget their episode and suggestion
 // at their next poll.
-func (h *Hub) SetWatchlog(on bool) { h.watchlog.Store(on && h.Watchlog != nil) }
+func (h *Hub) SetWatchlog(on bool) {
+	on = on && h.Watchlog != nil
+	if was := h.watchlog.Swap(on); on && !was {
+		h.lookAtAiring(time.Now())
+	}
+}
 
 // Room returns the named room, or nil.
 func (h *Hub) Room(name string) *Room {
@@ -190,9 +197,19 @@ func (h *Hub) Start(ctx context.Context) error {
 // live connections in every room: rights are recomputed, members who may no
 // longer be there are disconnected.
 func (h *Hub) UserChanged(ctx context.Context, userID int64) {
-	for _, r := range h.Rooms() {
-		r.refreshUser(ctx, userID)
+	ctx = context.WithoutCancel(ctx) // as refreshUser
+	rooms := h.Rooms()
+	resync := make([][]*Client, len(rooms))
+	for i, r := range rooms {
+		resync[i] = r.applyUser(ctx, userID)
 	}
+	// Then the nekos, all at once: one that does not answer must not leave
+	// someone their rights in the other rooms.
+	var wg sync.WaitGroup
+	for i, r := range rooms {
+		wg.Go(func() { r.syncNeko(ctx, resync[i]) })
+	}
+	wg.Wait()
 }
 
 // EndSessions removes a user's tabs in every room, keeping sessionHash if
@@ -357,35 +374,62 @@ func (h *Hub) Remove(name, reason string) bool {
 var (
 	airingEvery = 6 * time.Hour
 	airingLate  = 15 * time.Minute // after an episode's time, for AniList to know it aired
+	airingRetry = 10 * time.Minute // after a look that failed
 )
+
+// ShowSaved has AniList asked about a show soon after its next episode airs,
+// if that is before the next look. Call it for a show saved to the watchlog.
+func (h *Hub) ShowSaved(a *store.Anime) {
+	if a.NextAiringAt != nil {
+		h.lookAtAiring(time.Unix(*a.NextAiringAt, 0).Add(airingLate))
+	}
+}
+
+// lookAtAiring has refreshAiring look at that time, if not before. It never
+// waits; in the unlikely case that too many ask at once, the look every
+// airingEvery has to do.
+func (h *Hub) lookAtAiring(at time.Time) {
+	select {
+	case h.airingAt <- at:
+	default:
+	}
+}
 
 // refreshAiring keeps what AniList says of the watchlog's shows that still
 // air up to date, while the watchlog is on: their next episode and when it
 // airs, and their length once it is known.
 func (h *Hub) refreshAiring(ctx context.Context) {
 	for {
-		wait := airingEvery
+		looked, wait := time.Now(), airingEvery
 		if h.watchlog.Load() && h.AniList != nil {
-			if next := h.updateAiring(ctx); !next.IsZero() {
+			if next, err := h.updateAiring(ctx); err != nil {
+				h.log.Warn("watchlog airing", "err", err)
+				wait = airingRetry
+			} else if !next.IsZero() {
 				wait = min(wait, max(time.Minute, time.Until(next.Add(airingLate))))
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
+		due := time.Now().Add(wait)
+		for time.Now().Before(due) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Until(due)):
+			case at := <-h.airingAt:
+				if at.After(looked) && at.Before(due) {
+					due = at
+				}
+			}
 		}
 	}
 }
 
 // updateAiring asks AniList about the shows that still air, and answers
-// when the next of their episodes airs; zero if none is announced or
-// AniList did not answer.
-func (h *Hub) updateAiring(ctx context.Context) (next time.Time) {
+// when the next of their episodes airs; zero if none is announced.
+func (h *Hub) updateAiring(ctx context.Context) (next time.Time, err error) {
 	ids, err := h.Watchlog.AiringAnime(ctx)
 	if err != nil {
-		h.log.Warn("watchlog airing", "err", err)
-		return time.Time{}
+		return time.Time{}, err
 	}
 	for len(ids) > 0 {
 		batch := ids[:min(len(ids), anilist.MaxIDs)]
@@ -394,14 +438,12 @@ func (h *Hub) updateAiring(ctx context.Context) (next time.Time) {
 		found, err := h.AniList.GetMany(actx, batch)
 		cancel()
 		if err != nil {
-			h.log.Warn("anilist airing", "err", err)
-			return time.Time{}
+			return time.Time{}, fmt.Errorf("anilist: %w", err)
 		}
 		for _, m := range found {
 			a := m.Anime()
 			if err := h.Watchlog.SaveAnime(ctx, a); err != nil {
-				h.log.Warn("watchlog airing", "err", err)
-				return time.Time{}
+				return time.Time{}, err
 			}
 			if a.NextAiringAt == nil {
 				continue
@@ -412,5 +454,5 @@ func (h *Hub) updateAiring(ctx context.Context) (next time.Time) {
 			}
 		}
 	}
-	return next
+	return next, nil
 }

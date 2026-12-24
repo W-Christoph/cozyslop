@@ -3,7 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"io"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"cozycast/internal/diag"
-	"cozycast/internal/neko"
 )
 
 // Room memory: the desktop's helper (worker/window-title.py, GET /memory)
@@ -117,17 +116,8 @@ func (r *Room) checkMemory(ctx context.Context, last *memoryReport) *memoryRepor
 
 func fetchMemory(ctx context.Context, transport http.RoundTripper, url string) (memoryReport, bool) {
 	var m memoryReport
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return m, false
-	}
-	// The helper sits next to neko, reached the same way.
-	res, err := neko.HTTPClient(5*time.Second, transport).Do(req)
-	if err != nil {
-		return m, false
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&m) != nil {
+	status, body, err := askHelper(ctx, transport, http.MethodGet, url, "", 5*time.Second)
+	if err != nil || status != http.StatusOK || json.Unmarshal(body, &m) != nil {
 		return m, false
 	}
 	return m, m.Used >= 0 && m.OOMKills >= 0 && m.Swap >= 0 && m.Tabs.Unloaded >= 0 && m.Tabs.Urgent >= 0
@@ -211,23 +201,18 @@ func (h *Hub) MemoryDetails(ctx context.Context) []RoomMemoryDetail {
 }
 
 func fetchMemoryDetail(ctx context.Context, transport http.RoundTripper, url string) (*MemoryDetail, string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err.Error()
-	}
-	res, err := neko.HTTPClient(5*time.Second, transport).Do(req)
+	status, body, err := askHelper(ctx, transport, http.MethodGet, url, "", 5*time.Second)
 	if err != nil {
 		return nil, "no answer: " + diag.Scrub(err.Error())
 	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound {
+	if status == http.StatusNotFound {
 		return nil, "the room's helper is too old (rebuild the room's image) or the room has no memory cgroup"
 	}
-	if res.StatusCode != http.StatusOK {
-		return nil, "answered " + res.Status
+	if status != http.StatusOK {
+		return nil, fmt.Sprintf("answered %d %s", status, http.StatusText(status))
 	}
 	var d MemoryDetail
-	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&d); err != nil {
+	if err := json.Unmarshal(body, &d); err != nil {
 		return nil, "unreadable answer"
 	}
 	return &d, ""

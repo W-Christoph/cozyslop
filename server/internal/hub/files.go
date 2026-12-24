@@ -98,15 +98,6 @@ func (r *Room) playFile(ctx context.Context, name string) error {
 // postHelper posts to the play helper at address, with its token, and
 // answers the status of its answer.
 func (r *Room) postHelper(ctx context.Context, address string) (int, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, nil)
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Authorization", "Bearer "+r.playToken)
-	res, err := neko.HTTPClient(15*time.Second, r.helperTransport(false)).Do(req)
-	if err != nil {
-		return 0, err
-	}
-	res.Body.Close()
-	return res.StatusCode, nil
+	status, _, err := askHelper(ctx, r.helperTransport(false), http.MethodPost, address, r.playToken, 15*time.Second)
+	return status, err
 }

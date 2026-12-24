@@ -671,6 +671,9 @@ func (r *Room) saveProposal(ctx context.Context, p *proposal) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	err := r.hub.Watchlog.SaveAnime(ctx, p.anime)
+	if err == nil {
+		r.hub.ShowSaved(p.anime)
+	}
 	if err == nil && p.alias != "" {
 		err = r.hub.Watchlog.SaveAlias(ctx, p.alias, p.anime.ID)
 	}
@@ -870,6 +873,7 @@ func (r *Room) linkPlaying(ctx context.Context, c *Client, animeID int64) error 
 	if err := r.hub.Watchlog.SaveAnime(ctx, a); err != nil {
 		return err
 	}
+	r.hub.ShowSaved(a)
 	if alias := w.name.Alias(); alias != "" {
 		if err := r.hub.Watchlog.SaveAlias(ctx, alias, a.ID); err != nil {
 			return err
@@ -1024,20 +1028,33 @@ func (r *Room) helperTransport(poll bool) http.RoundTripper {
 
 func fetchPlayStatus(ctx context.Context, transport http.RoundTripper, url, token string) (playStatus, error) {
 	var st playStatus
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	status, body, err := askHelper(ctx, transport, http.MethodGet, url, token, watchInterval)
 	if err != nil {
 		return st, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	// The helper sits next to neko, reached the same way.
-	res, err := neko.HTTPClient(watchInterval, transport).Do(req)
+	if status != http.StatusOK {
+		return st, fmt.Errorf("play helper: %d", status)
+	}
+	err = json.Unmarshal(body, &st)
+	return st, err
+}
+
+// askHelper asks a helper in the room's container, which sits next to neko
+// and is reached the same way. It is given token unless that is "". Of a
+// long answer it returns the start.
+func askHelper(ctx context.Context, transport http.RoundTripper, method, url, token string, timeout time.Duration) (status int, body []byte, err error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, nil)
 	if err != nil {
-		return st, err
+		return 0, nil, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := neko.HTTPClient(timeout, transport).Do(req)
+	if err != nil {
+		return 0, nil, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return st, errors.New("play helper: " + res.Status)
-	}
-	err = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&st)
-	return st, err
+	body, _ = io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	return res.StatusCode, body, nil
 }

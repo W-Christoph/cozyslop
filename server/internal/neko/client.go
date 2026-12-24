@@ -1,7 +1,8 @@
 // Package neko is a small client for the parts of the neko v3 REST API that
-// CozyCast drives: member management and login. CozyCast acts as the neko
-// admin (via session.api_token); browsers only ever receive per-member
-// session tokens.
+// CozyCast drives: members, the room's settings, screen and files, and its
+// WebSocket, which says who holds the remote and carries what browsers send.
+// CozyCast acts as the neko admin (via session.api_token); browsers only
+// ever receive per-member session tokens.
 package neko
 
 import (
@@ -49,6 +50,10 @@ var ErrNotFound = errors.New("neko: not found")
 
 // maxScreenshotBytes bounds a raw screenshot response before decoding it.
 const maxScreenshotBytes = 16 << 20
+
+// maxAnswerBytes bounds every other answer: whoever holds the remote can put
+// a program of their own in neko's place, which may never stop answering.
+const maxAnswerBytes = 4 << 20
 
 type Client struct {
 	connected atomic.Bool
@@ -240,7 +245,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any, admin
 			*raw = b
 			return nil
 		}
-		return json.NewDecoder(res.Body).Decode(out)
+		return json.NewDecoder(io.LimitReader(res.Body, maxAnswerBytes)).Decode(out)
 	}
 	return nil
 }

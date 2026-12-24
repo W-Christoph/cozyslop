@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -452,6 +453,51 @@ func TestContinuityAcrossStreams(t *testing.T) {
 	}
 }
 
+// A neko that does not start the stream, or whose connection broke without a
+// word, is asked again: the viewers would wait for good.
+func TestRelayAsksSilentNekoAgain(t *testing.T) {
+	oldOffer, oldTimeout, oldEvery := offerTimeout, pingTimeout, pingEvery
+	t.Cleanup(func() { offerTimeout, pingTimeout, pingEvery = oldOffer, oldTimeout, oldEvery })
+	for _, tc := range []struct {
+		name         string
+		offer, every time.Duration
+		answersPings bool
+	}{
+		{"no offer", 200 * time.Millisecond, time.Minute, true},
+		{"no pong", time.Minute, 200 * time.Millisecond, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			offerTimeout, pingTimeout, pingEvery = tc.offer, 500*time.Millisecond, tc.every
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			fake := nekotest.New(t, "secret")
+			media := newFakeMedia(t, fake)
+			var asked atomic.Int32
+			fake.OnMessage = func(c context.Context, id string, data []byte, reply func([]byte) error) {
+				if strings.Contains(string(data), "signal/request") && asked.Add(1) == 1 {
+					if !tc.answersPings {
+						<-ctx.Done() // it reads nothing more, pings included
+					}
+					return
+				}
+				media.onMessage(c, id, data, reply)
+			}
+			nc, err := neko.NewClient(fake.URL(), "secret", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := New(Config{Port: freePort(t), PublicIP: netip.MustParseAddr("127.0.0.1"), Loopback: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			src := Source{Neko: nc, MediaHost: "127.0.0.1", Stream: func() string { return "" }}
+			_, tab, _ := watch(t, ctx, r, src, Request{})
+			tab.receive(t, ctx, 2)
+		})
+	}
+}
+
 func TestRewriteCandidate(t *testing.T) {
 	for in, want := range map[string]string{
 		"candidate:1 1 udp 2130706431 203.0.113.10 52100 typ host":             "candidate:1 1 udp 2130706431 127.0.0.1 52100 typ host",
@@ -459,15 +505,15 @@ func TestRewriteCandidate(t *testing.T) {
 		"candidate:broken": "candidate:broken",
 		"":                 "",
 	} {
-		if got := RewriteCandidate(in, "127.0.0.1"); got != want {
-			t.Errorf("RewriteCandidate(%q) = %q, want %q", in, got, want)
+		if got := rewriteCandidate(in, "127.0.0.1"); got != want {
+			t.Errorf("rewriteCandidate(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := RewriteCandidate("candidate:1 1 udp 1 203.0.113.10 52100 typ host", ""); !strings.Contains(got, "203.0.113.10") {
+	if got := rewriteCandidate("candidate:1 1 udp 1 203.0.113.10 52100 typ host", ""); !strings.Contains(got, "203.0.113.10") {
 		t.Error("without a host the candidate changed:", got)
 	}
 	sdp := "v=0\r\na=candidate:1 1 udp 1 203.0.113.10 52100 typ host\r\na=end-of-candidates\r\n"
-	if got := RewriteSDP(sdp, "127.0.0.1"); got != strings.Replace(sdp, "203.0.113.10", "127.0.0.1", 1) {
-		t.Errorf("RewriteSDP: %q", got)
+	if got := rewriteSDP(sdp, "127.0.0.1"); got != strings.Replace(sdp, "203.0.113.10", "127.0.0.1", 1) {
+		t.Errorf("rewriteSDP: %q", got)
 	}
 }

@@ -2,12 +2,15 @@ package hub
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"cozycast/internal/auth"
+	"cozycast/internal/neko"
 	"cozycast/internal/rights"
 	"cozycast/internal/store"
 )
@@ -133,6 +136,45 @@ func TestConcurrentPermissionChanges(t *testing.T) {
 		f.r.mu.Unlock()
 		requireEqual(t, got, p.Remote)
 	}
+}
+
+// A database that fails for a moment does not leave someone what was taken
+// from them.
+func TestChangeIsReadAgain(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "test.db")
+	s, err := store.Open(ctx, path)
+	requireOK(t, err)
+	defer s.Close()
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)")
+	requireOK(t, err)
+	defer db.Close()
+	nc, err := neko.NewClient("http://127.0.0.1:1", "secret", nil)
+	requireOK(t, err)
+	h := New(s, t.TempDir(), []RoomConfig{{Name: "main", Neko: nc}})
+	r := h.Room("main")
+	f := &fixture{t: t, ctx: ctx, s: s, h: h, r: r}
+	id := f.user("alice")
+	f.permission(id, store.Permission{Remote: true})
+	rec := newRecording()
+	c, err := r.Join(ctx, JoinRequest{Identity: id, Send: rec.send, Kill: rec.kill})
+	requireOK(t, err)
+	requireEqual(t, c.m.rights.Remote, true)
+
+	f.permission(id, store.Permission{})
+	_, err = db.Exec("ALTER TABLE room_permissions RENAME TO away")
+	requireOK(t, err)
+	if _, err := s.Permission(ctx, "main", id.User.ID); err == nil {
+		t.Fatal("the database does not fail")
+	}
+	back := make(chan error, 1)
+	time.AfterFunc(readRetry/2, func() {
+		_, err := db.Exec("ALTER TABLE away RENAME TO room_permissions")
+		back <- err
+	})
+	h.PermissionsChanged(ctx, "main", id.User.ID)
+	requireOK(t, <-back)
+	requireEqual(t, c.m.rights.Remote, false)
 }
 
 func TestChangeAppliesAfterHangup(t *testing.T) {

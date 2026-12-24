@@ -154,7 +154,7 @@ func TestRestartTrustedCooldownAndBroadcast(t *testing.T) {
 	waitRestart(t, calls)
 
 	f.r.mu.Lock()
-	f.r.lastRestart = time.Now().Add(-RestartCooldown - time.Second)
+	f.r.lastRestart = time.Now().Add(-restartCooldown - time.Second)
 	f.r.mu.Unlock()
 	f.r.Handle(f.ctx, bc, ClientMsg{Type: "restart"})
 	for _, rec := range recs {

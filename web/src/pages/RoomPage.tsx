@@ -10,6 +10,7 @@ import { WatchlogWindow } from '../components/room/WatchlogWindow'
 import { KickedScreen } from '../components/room/KickedScreen'
 import { RoomContext, useRoomStore, watchlogWanted, type WatchlogFocus } from '../components/room/RoomContext'
 import { Sidebar } from '../components/room/Sidebar'
+import { NetworkNotice } from '../components/room/NetworkNotice'
 import { PeoplePanel } from '../components/room/PeoplePanel'
 import { PhoneChatBar } from '../components/room/PhoneChatBar'
 import { RoomSettingsWindow } from '../components/room/admin/RoomSettingsWindow'
@@ -87,7 +88,7 @@ export function RoomPage() {
   const files = store.rights.value.upload
   // For accounts, while the server keeps one.
   const watchlog = serverSettings.value.watchlog && store.self.value?.anonymous === false && me.value !== null && !me.value.watchlogOff
-  const { audioOnly, chatWidth, chatViewOnPause, streamBuffer, tcpOnly } = preferences.value
+  const { audioOnly, chatWidth, chatViewOnPause, streamBuffer, tcpOnly, autoTcp, autoBuffer } = preferences.value
   // Chat view: with no picture (paused, or sound only), chat takes the
   // stream's place. Not in fullscreen, which is for watching.
   const chatView = !fullscreen && (((store.paused.value || store.audioOnly.value) && chatViewOnPause) || store.desktopOffline.value)
@@ -113,8 +114,7 @@ export function RoomPage() {
     setRoomWindow('watchlog')
   }, [wanted, watchlog])
   useEffect(() => { store.setAudioOnly(audioOnly) }, [store, audioOnly])
-  useEffect(() => { store.neko.setStreamBuffer(streamBuffer) }, [store, streamBuffer])
-  useEffect(() => { store.neko.setTcpOnly(tcpOnly) }, [store, tcpOnly])
+  useEffect(() => { store.network.configure({ tcpOnly, streamBuffer, autoTcp, autoBuffer }) }, [store, tcpOnly, streamBuffer, autoTcp, autoBuffer])
   useEffect(() => () => { settingsOpen.value = null }, [])
   useEffect(() => { setHover(null) }, [fullscreen, left, userlistHidden, onStream && idle])
   const overlay = personalSettings || roomWindow !== null
@@ -150,6 +150,7 @@ export function RoomPage() {
       <div class={styles.videoWrapper}>
         {stage ? <ChatStage lines={lines} actions={!chatOpen} /> : phoneChat && <PhoneChatBar watchlog={watchlog} onPersonalSettings={() => { settingsOpen.value = 'appearance' }} onWindow={openWindow} />}
         <VideoArea hidden={chatView} disconnected={!connected && wasConnected.current} error={error} />
+        <NetworkNotice />
         {!phoneChat && <div class={styles.toolbar} data-remote-passthrough={onStream || undefined}>
           <Controls fullscreen={fullscreen} onStream={onStream} userlistHidden={userlistHidden} chatOpen={chatOpen} chatView={chatView} unreadChat={unreadChat} window={roomWindow} watchlog={watchlog}
             onToggleUsers={() => setUserlistHidden((value) => !value)} onPersonalSettings={() => { settingsOpen.value = 'appearance' }}

@@ -39,6 +39,8 @@ export interface Preferences {
   audioOnly: boolean
   streamBuffer: number | null // target delay in ms; null lets the browser decide
   tcpOnly: boolean // media over TCP, for networks that lose UDP packets
+  autoTcp: boolean // go to TCP when packets keep getting lost
+  autoBuffer: boolean // buffer more when the stream keeps stuttering; only while streamBuffer is null
   chatViewOnPause: boolean // chat takes the stream's place while it is paused
   streamPreview: number // seconds between stills of the desktop in the chat view; 0: none
   askBeforePaste: boolean
@@ -79,6 +81,8 @@ const defaultPreferences: Preferences = {
   audioOnly: false,
   streamBuffer: null,
   tcpOnly: false,
+  autoTcp: true,
+  autoBuffer: true,
   chatViewOnPause: true,
   streamPreview: 5,
   askBeforePaste: true,

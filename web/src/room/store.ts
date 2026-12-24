@@ -6,6 +6,7 @@ import { batch, computed, signal } from '@preact/signals'
 import { refreshMe } from '../app/state'
 import { parseStream } from '../components/room/admin/streamOptions'
 import { NekoClient, type DesktopFile, type NekoStatus } from '../neko/client'
+import { StreamNetwork } from './network'
 import type { ChatMessage, KickReason, Rights, RoomSettings, ServerMessage, User, WatchMark, WatchMine, WatchPlaying, WatchProposal } from './protocol'
 import { RoomSocket } from './socket'
 
@@ -38,6 +39,7 @@ export interface Kick {
 
 export class RoomStore {
   readonly neko = new NekoClient()
+  readonly network = new StreamNetwork(this.neko)
 
   // connection
   readonly server = signal<'connecting' | 'connected'>('connecting')
@@ -170,6 +172,7 @@ export class RoomStore {
     window.clearTimeout(this.uploadReset)
     this.typingTimers.forEach((t) => window.clearTimeout(t))
     this.offs.forEach((off) => off())
+    this.network.dispose()
     this.socket.close()
     this.neko.disconnect()
   }

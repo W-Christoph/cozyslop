@@ -41,6 +41,7 @@ function fixture(t, { autoConnect = true } = {}) {
     window: {
       setTimeout(fn, delay) { delays.push(delay); timers.set(++timerID, fn); return timerID },
       clearTimeout(id) { timers.delete(id) },
+      setInterval() { return 0 }, // looks at the stream now and then; there is none
       clearInterval() {},
     },
     location: { protocol: 'http:', host: 'cozy.test' },

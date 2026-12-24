@@ -5,6 +5,7 @@
 
 import { Emitter } from './emitter'
 import { applyStreamBuffer, normalizeStreamBuffer } from './streamBuffer'
+import { readStreamStats, type StreamStats } from './streamStats'
 
 export type NekoStatus = 'connecting' | 'connected' | 'disconnected'
 
@@ -55,6 +56,7 @@ const UPLOAD_TIMEOUT_MS = 2 * 60 * 60 * 1_000
 function isUdpCandidate(candidate: string | undefined) {
   return /^(?:a=)?candidate:\S+\s+\d+\s+udp\s/i.test(candidate ?? '')
 }
+const TCP_CANDIDATE = /^(?:a=)?candidate:\S+\s+\d+\s+tcp\s/im
 
 interface Signal {
   sdp: string
@@ -74,6 +76,7 @@ export class NekoClient extends Emitter<NekoEvents> {
   private audioOnly = false
   private streamBuffer: number | null = null
   private tcpOnly = false
+  private tcpOffered = false
   private video = ''
   private peer?: RTCPeerConnection
   private channel?: RTCDataChannel
@@ -139,14 +142,38 @@ export class NekoClient extends Emitter<NekoEvents> {
   // Media over TCP only, for networks that lose UDP packets: ICE sticks to a
   // UDP path that loses packets but still connects. neko and the relay
   // already offer TCP on the media port; the browser just never gets to see
-  // or announce the UDP candidates. Takes a new peer connection.
+  // or announce the UDP candidates. Takes a new peer connection, also while
+  // one is on its way: the candidates it was sent are filtered already.
   setTcpOnly(tcpOnly: boolean) {
     if (tcpOnly === this.tcpOnly) return
     this.tcpOnly = tcpOnly
-    if (!this.peer) return
+    if (this.ws?.readyState !== WebSocket.OPEN) return
     this.closePeer()
     this.setStatus('connecting')
     this.requestPeer()
+  }
+
+  // The room can be reached over TCP, as far as it told this browser.
+  get offersTcp() {
+    return this.tcpOffered
+  }
+
+  // The picture is not asked for.
+  get soundOnly() {
+    return this.audioOnly
+  }
+
+  // Of the media connection; undefined before there is one.
+  get mediaState(): RTCPeerConnectionState | undefined {
+    return this.peer?.connectionState
+  }
+
+  // How the stream has arrived so far, or null while there is none.
+  async streamStats(): Promise<StreamStats | null> {
+    const peer = this.peer
+    if (peer?.connectionState !== 'connected') return null
+    const report = await peer.getStats()
+    return peer === this.peer ? readStreamStats(report) : null
   }
 
   // ---- control ---------------------------------------------------------
@@ -395,6 +422,7 @@ export class NekoClient extends Emitter<NekoEvents> {
   }
 
   private async addCandidate(candidate: RTCIceCandidateInit) {
+    if (TCP_CANDIDATE.test(candidate.candidate ?? '')) this.tcpOffered = true
     if (this.tcpOnly && isUdpCandidate(candidate.candidate)) return
     const peer = this.peer
     const ufrag = candidate.usernameFragment ?? candidate.candidate?.match(/(?:^|\s)ufrag\s+(\S+)/)?.[1]
@@ -415,6 +443,7 @@ export class NekoClient extends Emitter<NekoEvents> {
       if (peer !== this.peer) return
       try {
         // The relay writes its candidates into the offer.
+        if (TCP_CANDIDATE.test(sdp)) this.tcpOffered = true
         const offer = this.tcpOnly ? sdp.split(/(?<=\n)/).filter(line => !isUdpCandidate(line)).join('') : sdp
         await peer.setRemoteDescription({ type: 'offer', sdp: offer })
         if (peer !== this.peer) return

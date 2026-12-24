@@ -54,6 +54,9 @@ export const settingsIndex: Setting[] = [
   { name: 'takePart', page: 'watchlog', title: 'Take part in the watchlog', tags: 'anime tracking track history privacy watched episodes anilist opt out disable', when: (c) => c.watchlog && c.user },
 
   { name: 'audioOnly', page: 'stream', title: 'Sound only', tags: 'audio only music listen no picture no video data usage bandwidth traffic save slow connection mobile' },
+  { name: 'connectionNow', page: 'stream', title: 'Connection right now', tags: 'network status quality packet loss udp tcp ping undo', when: (c) => c.room },
+  { name: 'autoTcp', page: 'stream', title: 'Switch to TCP when data gets lost', tags: 'automatic network packet loss dropped packets udp connection wifi wlan crackling sound broken picture artifacts reconnect opt out' },
+  { name: 'autoBuffer', page: 'stream', title: 'Buffer more when the stream stutters', tags: 'automatic network buffering stutter lag jitter freeze freezing hang choppy opt out' },
   { name: 'streamBuffer', page: 'stream', title: 'Stream buffer', tags: 'buffering delay latency lag jitter stutter smooth seconds behind live sync playback' },
   { name: 'tcpOnly', page: 'stream', title: 'Always connect over TCP', tags: 'network packet loss dropped packets udp connection firewall vpn wifi wlan crackling force' },
   { name: 'chatViewOnPause', page: 'stream', title: "Chat takes the stream's place", tags: 'pause paused chat view big wide chat stop' },

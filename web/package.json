@@ -13,7 +13,7 @@
     "test:watchlog": "node --test tests/watchlog.test.mjs",
     "test:diagnostics": "node --test tests/diagnostics.test.mjs",
     "test:subtitles": "node --test tests/subtitleDetection.test.mjs",
-    "test:stream": "node --test tests/streamOptions.test.mjs tests/neko.test.mjs",
+    "test:stream": "node --test tests/streamOptions.test.mjs tests/neko.test.mjs tests/network.test.mjs",
     "test:settings": "node --test tests/settings.test.mjs",
     "snapshots": "node scripts/snapshots.mjs"
   },

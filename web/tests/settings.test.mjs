@@ -13,7 +13,7 @@ const names = (query, context = everything) => searchSettings(query, context).ma
 
 test('every setting on a page is in the search index, and leads to that page', () => {
   const pages = {
-    AccountSection: 'account', AppearanceSection: 'appearance', WatchlogSection: 'watchlog', StreamSection: 'stream',
+    AccountSection: 'account', AppearanceSection: 'appearance', WatchlogSection: 'watchlog', StreamSection: 'stream', ConnectionNow: 'stream',
     ChatSection: 'chat', PeopleSection: 'people', SubtitleCoverSection: 'subtitles', ControlsSection: 'controls',
   }
   const dir = new URL('../src/components/settings/', import.meta.url)
@@ -30,7 +30,7 @@ test('every setting on a page is in the search index, and leads to that page', (
 
 test('settings are found by the words people use', () => {
   for (const [query, name] of [
-    ['tcp', 'tcpOnly'], ['packet loss', 'tcpOnly'], ['lag', 'streamBuffer'], ['delay', 'streamBuffer'], ['font', 'chatScale'], ['dark mode', 'theme'],
+    ['tcp', 'autoTcp'], ['packet loss', 'autoTcp'], ['lag', 'autoBuffer'], ['delay', 'streamBuffer'], ['font', 'chatScale'], ['dark mode', 'theme'],
     ['notification', 'messageSound'], ['avatar', 'profile'], ['hotkeys', 'shortcuts'], ['clipboard', 'askBeforePaste'], ['privacy', 'shareMuted'],
     ['gif', 'manualLoadMedia'], ['nickname', 'profile'], ['captions', 'subtitleCover'], ['COLOUR', 'accent'], ['thème', 'theme'],
   ]) assert.ok(names(query).includes(name), `${query} finds ${name}, got ${names(query)}`)

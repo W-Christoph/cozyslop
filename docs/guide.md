@@ -348,10 +348,21 @@ container's environment (`STREAM_BITRATES`, `STREAM_SCALES`, `X264_PRESETS`
 in `.env`); changing those lists needs `docker compose up -d` to recreate the
 room, but no rebuild. The room desktop's files survive that.
 
+### On a bad network
+
+The room looks after itself: when a viewer's network keeps losing data, their
+stream reconnects over TCP, and when it stutters, it is held back by up to 2
+seconds. A note over the stream says so and offers Undo. If TCP does not get
+through or does not help, the stream returns to the usual connection. This
+only affects the viewer it happens to. Both can be turned off under
+**Settings → Stream**, which also shows what is in use right now. TCP needs
+the room's media port open for TCP as well as UDP.
+
 ### Local stream buffering
 
 Settings → Stream → Stream buffer offers Auto (the default), 0.5, 1, 2, or 4
-seconds. The preference is saved per browser and applies to both audio
+seconds. On Auto the room may add a buffer by itself, as above; a fixed choice
+is left alone. The preference is saved per browser and applies to both audio
 and video, including sound-only playback and reconnects. Changes apply
 gradually without restarting the stream.
 

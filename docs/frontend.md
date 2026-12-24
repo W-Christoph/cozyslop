@@ -19,6 +19,7 @@ web/src/
   room/protocol.ts    room WebSocket messages (mirror of server/internal/hub/protocol.go)
   room/store.ts       RoomStore: one joined room as signals + actions
   room/useRoom.ts     hook that owns a RoomStore for a component's lifetime
+  room/network.ts     StreamNetwork: goes to TCP or buffers more on a bad network
   neko/               neko protocol client (video, input); do not use from pages
   pages/              one component per route; pages/admin/ for the admin area
   components/         everything else, grouped in folders by area (room/, chat/, admin/, ...)
@@ -154,6 +155,41 @@ view and lights it up (`useFoundSetting`). The page under the search is only
 hidden, so that a profile being edited is not lost. On a touch screen the
 window opens with the focus on the current page, not in the field, which
 would bring up the keyboard.
+
+## A bad network
+
+`room/network.ts` looks every 2 seconds at what the browser counts about the
+stream (`neko/streamStats.ts`) and, over the last 30 seconds:
+
+- **goes to TCP** when 5 samples lost 3 % or more. Only the sound's packets
+  are counted: the picture's are sent again and then count as received, so
+  Chrome reports no loss for it even at 8 %. TCP comes with a buffer of 1 s.
+- **buffers more** (0.5, 1, 2 s) when 4 samples stuttered: sound made up
+  because it came late, or a picture standing still while packets were
+  missing. Three calm minutes take a step back; each time that was too early,
+  the wait doubles.
+- **goes back to UDP** when TCP does not connect within 10 seconds (blocked),
+  or stutters (4 samples, after 10 seconds to settle) and is no better than
+  UDP was: the share of the sound made up, plus 1 for a picture that stands
+  still. It does not try again on this visit. TCP that stutters less than UDP
+  did is kept, with a buffer of 2 s.
+
+`room/NetworkNotice` says what was changed, with Undo, which turns all of it
+off for the visit; Settings › Stream shows the state, and has a switch for
+each (`autoTcp`, `autoBuffer`). TCP or a buffer chosen by hand is left alone.
+
+Why TCP is only a try, measured on 2026-12-24 (Chrome on Android, 46 ms away,
+about 1 Mbit/s, loss made with netem; "made up" is the share of the sound the
+browser had to invent):
+
+| Network | UDP | TCP |
+|---|---|---|
+| 2 % loss | 1–2.5 % made up, picture fine | one interruption, then clean |
+| 5 % loss | 1–4 % made up all the time, picture fine | with 1 s of buffer clean after about 10 s, 1–2 s behind |
+| 8 % loss | 4–12 % made up, picture fine | rough for 10 s, then clean and 2 s behind; when lost in bundles 30–40 % made up, 3 s behind and growing |
+| 700 kbit/s, too slow | no picture, half the sound made up | about 20 frames a second, sound still broken, 1–6 s behind |
+
+BBR instead of cubic on the server made no clear difference.
 
 ## Snapshots
 

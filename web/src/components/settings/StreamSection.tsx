@@ -4,6 +4,7 @@ import { RestartButton } from '../room/RestartButton'
 import { RadioCards } from '../ui/RadioCards'
 import { Section, SettingRow, ToggleRow } from '../ui/Section'
 import { supportsStreamBuffer } from '../../neko/streamBuffer'
+import { ConnectionNow } from './ConnectionNow'
 
 // Picture, sound and connection. room is the joined room, if the window was
 // opened from one.
@@ -17,6 +18,11 @@ export function StreamSection({ room }: { room: RoomStore | null }) {
         checked={prefs.audioOnly} onChange={(audioOnly) => updatePreferences({ audioOnly })} />
     </Section>
     <Section title="Connection" description="How the stream gets to you. Only affects you.">
+      {room && <ConnectionNow room={room} />}
+      <ToggleRow name="autoTcp" title="Switch to TCP when data gets lost" description="When the network keeps losing parts of the stream, it reconnects over TCP, which sends them again. You see a note when it happens. If that does not help, the stream goes back."
+        checked={prefs.autoTcp && !prefs.tcpOnly} disabled={prefs.tcpOnly} onChange={(autoTcp) => updatePreferences({ autoTcp })} />
+      <ToggleRow name="autoBuffer" title="Buffer more when the stream stutters" description="Holds back up to 2 seconds while the network is unsteady, and less again once it is calm. You see a note when it happens. Works with the stream buffer on Auto."
+        checked={prefs.autoBuffer && bufferSupported && prefs.streamBuffer === null} disabled={!bufferSupported || prefs.streamBuffer !== null} onChange={(autoBuffer) => updatePreferences({ autoBuffer })} />
       <SettingRow name="streamBuffer" title="Stream buffer" description={bufferSupported
         ? 'Smooth short network interruptions by keeping some audio and video in reserve. More buffering puts you behind live: controls feel delayed and chat may arrive ahead of the picture. The browser may use less or more than requested. Changes take effect gradually.'
         : 'This browser does not support a custom stream buffer. Playback uses automatic buffering.'}>{null}</SettingRow>

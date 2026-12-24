@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -53,7 +54,7 @@ var stdin io.Reader = os.Stdin
 
 const usage = "Usage: cozycast [reset-admin | export | import]"
 
-func run(args []string, out io.Writer) error {
+func run(args []string, out io.Writer) (err error) {
 	command := ""
 	if len(args) > 0 {
 		command = args[0]
@@ -100,6 +101,11 @@ func run(args []string, out io.Writer) error {
 		slog.SetDefault(slog.New(diag.NewHandler(stderr, diagnostics)))
 		diagnostics.Boot(ctx)
 		defer func() {
+			if err != nil {
+				// Only kept here: main says it on stderr, when diagnostics
+				// are closed already.
+				slog.New(diag.NewHandler(slog.DiscardHandler, diagnostics)).Error("fatal", "err", err)
+			}
 			diagnostics.Shutdown()
 			diagnostics.Close()
 		}()
@@ -306,10 +312,10 @@ func run(args []string, out io.Writer) error {
 	go watchdog.Run(ctx)
 	dumpOnSignal(ctx, watchdog)
 
-	var servers []*http.Server
+	// The rooms' proxies apart: see shutdown.
+	var servers, proxies []*http.Server
 	errc := make(chan error, 5)
 	serve := func(srv *http.Server, tls bool) {
-		servers = append(servers, srv)
 		go func() {
 			slog.Info("listening", "addr", srv.Addr, "tls", tls, "rooms", len(rooms))
 			if tls {
@@ -324,7 +330,9 @@ func run(args []string, out io.Writer) error {
 	egressProxy.Log = slog.Default()
 	egressProxy.Own = cfg.PublicIP.Unmap()
 	if cfg.RoomProxy != "" {
-		serve(newServer(cfg.RoomProxy, egressProxy), false)
+		srv := newServer(cfg.RoomProxy, egressProxy)
+		proxies = append(proxies, srv)
+		serve(srv, false)
 	}
 	if tun != nil {
 		// Inside the tunnel only: paired computers fetch their room's
@@ -335,7 +343,11 @@ func run(args []string, out io.Writer) error {
 				return err
 			}
 			srv := newServer("", h)
-			servers = append(servers, srv)
+			if port == egress.Port {
+				proxies = append(proxies, srv)
+			} else {
+				servers = append(servers, srv)
+			}
 			go func() {
 				if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
 					errc <- err
@@ -344,7 +356,9 @@ func run(args []string, out io.Writer) error {
 		}
 	}
 	if len(cfg.Domains) == 0 {
-		serve(newServer(cfg.Listen, handler), false)
+		srv := newServer(cfg.Listen, handler)
+		servers = append(servers, srv)
+		serve(srv, false)
 	} else {
 		// Automatic HTTPS: certificates from Let's Encrypt, cached in the
 		// data dir. Plain HTTP only answers ACME challenges and redirects.
@@ -356,8 +370,10 @@ func run(args []string, out io.Writer) error {
 		}
 		tlsSrv := newServer(cfg.TLSListen, hsts(handler))
 		tlsSrv.TLSConfig = m.TLSConfig()
+		httpSrv := newServer(cfg.Listen, m.HTTPHandler(nil))
+		servers = append(servers, tlsSrv, httpSrv)
 		serve(tlsSrv, true)
-		serve(newServer(cfg.Listen, m.HTTPHandler(nil)), false)
+		serve(httpSrv, false)
 	}
 
 	var serveErr error
@@ -369,17 +385,27 @@ func run(args []string, out io.Writer) error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return errors.Join(serveErr, shutdown(shutdownCtx, servers, api))
+	return errors.Join(serveErr, shutdown(shutdownCtx, servers, proxies, api))
 }
 
-func shutdown(ctx context.Context, servers []*http.Server, api *httpapi.Server) error {
-	var err error
-	for _, srv := range servers {
-		if e := srv.Shutdown(ctx); e != nil && !errors.Is(e, http.ErrServerClosed) {
-			err = errors.Join(err, e, srv.Close())
-		}
+// shutdown lets the servers finish what they are answering, all at once, and
+// then everyone leave their room. The rooms' proxies end at once: a download
+// in a room does not finish in time anyway, and would use up the others'.
+func shutdown(ctx context.Context, servers, proxies []*http.Server, api *httpapi.Server) error {
+	for _, srv := range proxies {
+		srv.Close()
 	}
-	return errors.Join(err, api.Shutdown(ctx))
+	errs := make([]error, len(servers))
+	var wg sync.WaitGroup
+	for i, srv := range servers {
+		wg.Go(func() {
+			if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errs[i] = errors.Join(err, srv.Close())
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(errors.Join(errs...), api.Shutdown(ctx))
 }
 
 func newServer(addr string, h http.Handler) *http.Server {

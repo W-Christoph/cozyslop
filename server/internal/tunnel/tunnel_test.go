@@ -78,12 +78,6 @@ func TestHubReachesNode(t *testing.T) {
 	if err != nil || got != "neko here" {
 		t.Fatalf("through the tunnel: %q %v", got, err)
 	}
-	if hub.LastHandshake(node.PublicKey()).IsZero() || node.LastHandshake(hub.PublicKey()).IsZero() {
-		t.Fatal("no handshake recorded")
-	}
-	if !hub.LastHandshake(hubAddrKey(t)).IsZero() {
-		t.Fatal("handshake reported for an unknown peer")
-	}
 
 	// Only tunnel addresses can be dialed.
 	if _, err := hub.DialContext(context.Background(), "tcp", "192.0.2.1:80"); err == nil {

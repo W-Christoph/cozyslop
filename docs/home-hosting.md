@@ -1,7 +1,7 @@
-# Home hosting (planned)
+# Home hosting
 
-A feature built in steps (see Build order; steps 1 to 5 are done, so a
-lent computer runs a room for viewers). Someone lends a computer at
+Built in steps (see Build order; steps 1 to 5 are done, so a lent
+computer runs a room for viewers). Someone lends a computer at
 home to run a room. The main server (the hub, on a VPS) does everything
 else: viewers, and the websites the room opens, only ever see the hub's
 address. The home network and IP address stay hidden, and the home needs
@@ -49,7 +49,7 @@ later work (see Build order).
 ### What the host does
 
 ```bash
-COZYCAST_HUB=cozy.example.com docker compose -f compose.node.yaml up -d
+COZYCAST_HUB=cozy.example.com COZYCAST_ROOM_NAME=christoph-pc docker compose -f compose.node.yaml up -d
 docker compose -f compose.node.yaml logs -f agent
 ```
 
@@ -60,7 +60,7 @@ Ask an admin to accept this code under Admin > Rooms. Waiting...
 Accepted as room "christoph-pc". Tunnel up, room starting.
 ```
 
-`COZYCAST_ROOM_NAME` proposes a name (default: the machine's host name).
+`COZYCAST_ROOM_NAME` proposes a name (default: `home`).
 Once paired, the agent remembers everything in its volume; later starts
 connect without a code.
 
@@ -105,10 +105,19 @@ two codes differ. Compare all of it: whoever swaps keys can also try
 nonces until a few characters match, but not 80 bits. (An agent from before
 December 2026 shows only the first half; update it.)
 
-With a domain (HTTPS) TLS already proves the hub's identity; without one
-the code is the only check. So the agent uses plain HTTP only when the
-address says so (`http://203.0.113.10`), and warns. It never falls back to
-it: someone in between could force that by blocking HTTPS.
+With a domain (HTTPS) TLS already proves the hub's identity to the agent.
+Without one nothing does. Comparing the codes protects the hub: its admin
+accepts only the computer that shows the same code. It does not protect the
+lent computer, which takes the answer "accepted" as it comes: someone in
+between can give it themselves, whatever the admin does, and then holds the
+room as the hub would. They see and control its desktop, with the logins in
+its Firefox (an imported desktop brings its own). The home network stays
+out of their reach, as it is out of the hub's. So over plain HTTP, pair only
+across a network you trust, and import a desktop only for a hub with HTTPS.
+
+The agent uses plain HTTP only when the address says so
+(`http://203.0.113.10`), and warns. It never falls back to it: someone in
+between could force that by blocking HTTPS.
 
 ```
 Warning: http://203.0.113.10 is plain HTTP. Compare the code carefully;
@@ -122,7 +131,7 @@ All over the hub's normal HTTP(S) address. Nothing secret crosses them.
 | Request | Body / answer |
 |---|---|
 | `POST /api/nodes/pair` | `{"name":"christoph-pc","nodeKey":"<base64>"}` → 201 `{"id","secret","hubKey","nonce","tunnelPort","expiresAt"}`. The same key while still pending returns the same request with a new expiry. |
-| `GET /api/nodes/pair/{id}`, `Authorization: Bearer <secret>` | Long poll, up to 30 s: `{"status":"pending"}`, `"rejected"`, `"expired"`, or `{"status":"accepted","address":"10.77.0.2","hubAddress":"10.77.0.1"}`. 404 when the hub no longer knows the request (expired, hub restarted): the agent asks again and shows the new code. |
+| `GET /api/nodes/pair/{id}`, `Authorization: Bearer <secret>` | Long poll, up to 25 s: `{"status":"pending"}`, `"rejected"`, `"expired"`, or `{"status":"accepted","address":"10.77.0.2","hubAddress":"10.77.0.1"}`. 404 when the hub no longer knows the request (expired, hub restarted): the agent asks again and shows the new code. |
 | `GET /api/admin/pairing` | Admin: pending requests `{id,name,code,ip,createdAt}`. |
 | `POST /api/admin/pairing/{id}/accept` | Admin: `{"name":"christoph-pc"}` or `{"replace":"oldroom"}`. |
 | `DELETE /api/admin/pairing/{id}` | Admin: reject. |
@@ -151,7 +160,8 @@ tunnel.
   when it changes). The neko URL is `http://<tunnel address>:8080` and
   never shown, like other room addresses; any room whose address is
   inside the tunnel network is reached through the tunnel, and admins
-  cannot register such addresses by hand. Media port to come (step 5).
+  cannot register such addresses by hand. Its media port is stored too
+  (migration 0011).
 - Paired rooms appear as "Paired" in the Rooms tab and the admin API; their
   address and token cannot be changed, only the room removed.
 - Removing the room in the admin page removes the WireGuard peer at once:
@@ -282,15 +292,14 @@ What viewers see, new:
   their backoff.
 
 Admins see per room: Online, Offline since <time>, or Waiting for host
-(paired, never connected), and the time of the last tunnel handshake.
-The Rooms tab refreshes this by itself.
+(paired, never connected). The Rooms tab refreshes this by itself.
 
 This also helps rooms on the hub's own machine (a crashed container), so
 it can come first.
 
 ## Security
 
-- The hub can only reach neko, its two helpers and the media port of
+- The hub can only reach neko, its helpers and the media port of
   each room: the agent forwards those and nothing else.
 - The room's only way out is the agent's proxy into the tunnel; with it
   down there is no network, and it never falls back to the home
@@ -611,3 +620,4 @@ Each step works on its own and is tested before the next.
   room and cannot hold accounts or cross-room state; neko's docs call
   external plugins experimental and tie them to the exact neko build.
 - **TURN (coturn)**: hides the home IP but forwards each viewer's copy; the
+  home upload stays viewers × bitrate.

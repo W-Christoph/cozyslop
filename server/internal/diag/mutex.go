@@ -46,14 +46,6 @@ func (m *RWMutex) Lock() {
 	m.since.Store(time.Now().UnixNano())
 }
 
-func (m *RWMutex) TryLock() bool {
-	if !m.mu.TryLock() {
-		return false
-	}
-	m.since.Store(time.Now().UnixNano())
-	return true
-}
-
 func (m *RWMutex) Unlock() {
 	m.since.Store(0)
 	m.mu.Unlock()

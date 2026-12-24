@@ -30,9 +30,6 @@ var allowed = map[string]bool{
 	"logins": true, "avatars": true, "skipped": true,
 }
 
-// Allowed says whether attributes named key are logged.
-func Allowed(key string) bool { return allowed[key] }
-
 // Handler logs to out and keeps records from Info up in store (which may
 // be nil), with what says who or what someone does taken out: attributes
 // not on the allowed list, and in messages and values public IP addresses,

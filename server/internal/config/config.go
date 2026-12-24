@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/netip"
 	"net/url"
@@ -185,6 +186,10 @@ func parseRooms(s string) ([]Room, error) {
 			return nil, fmt.Errorf("COZYCAST_ROOMS: duplicate room %q", name)
 		}
 		seen[name] = true
+		if !ValidRoomName(name) {
+			// Only a warning, for installations that have run with it so far.
+			slog.Warn("COZYCAST_ROOMS: room names should contain only letters, digits, underscores or hyphens", "room", name)
+		}
 		rooms = append(rooms, Room{Name: name, NekoURL: url})
 	}
 	if len(rooms) == 0 {
@@ -200,12 +205,20 @@ func env(key, def string) string {
 	return def
 }
 
+// envBool reads a switch. Anything unknown is the default, with a warning:
+// refusing to start would break installations that have run with it so far.
 func envBool(key string, def bool) bool {
-	v, err := strconv.ParseBool(os.Getenv(key))
-	if err != nil {
+	value := os.Getenv(key)
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "":
 		return def
+	case "true", "t", "1", "on", "yes":
+		return true
+	case "false", "f", "0", "off", "no":
+		return false
 	}
-	return v
+	slog.Warn(key+" must be true or false; using the default", "value", value, "default", def)
+	return def
 }
 
 func splitList(s string) []string {

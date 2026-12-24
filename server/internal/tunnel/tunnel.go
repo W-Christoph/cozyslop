@@ -113,13 +113,12 @@ type Config struct {
 }
 
 type Tunnel struct {
-	dev     *device.Device
-	net     *netstack.Net
-	cfg     Config
-	port    int
-	mu      sync.Mutex
-	closed  bool
-	address netip.Addr
+	dev    *device.Device
+	net    *netstack.Net
+	cfg    Config
+	port   int
+	mu     sync.Mutex
+	closed bool
 }
 
 // Open starts this end of the tunnel with no peers.
@@ -142,7 +141,7 @@ func Open(cfg Config) (*Tunnel, error) {
 			}
 		},
 	})
-	t := &Tunnel{dev: dev, net: tnet, cfg: cfg, address: cfg.Address}
+	t := &Tunnel{dev: dev, net: tnet, cfg: cfg}
 	err = dev.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\n", hex.EncodeToString(cfg.PrivateKey[:]), cfg.Port))
 	if err == nil {
 		err = dev.Up()
@@ -161,7 +160,7 @@ func Open(cfg Config) (*Tunnel, error) {
 func (t *Tunnel) PublicKey() Key { return t.cfg.PrivateKey.Public() }
 
 // Address is this end's address inside the tunnel.
-func (t *Tunnel) Address() netip.Addr { return t.address }
+func (t *Tunnel) Address() netip.Addr { return t.cfg.Address }
 
 // Network is the tunnel's address range.
 func (t *Tunnel) Network() netip.Prefix { return t.cfg.Network }
@@ -171,7 +170,7 @@ func (t *Tunnel) Port() int { return t.port }
 
 // SetPeer adds a peer, or replaces the one with the same key.
 func (t *Tunnel) SetPeer(p Peer) error {
-	if !t.cfg.Network.Contains(p.Address) || p.Address == t.address {
+	if !t.cfg.Network.Contains(p.Address) || p.Address == t.cfg.Address {
 		return fmt.Errorf("tunnel: peer address %s is not usable in %s", p.Address, t.cfg.Network)
 	}
 	var b strings.Builder
@@ -200,33 +199,6 @@ func (t *Tunnel) HasPeer(key Key) bool {
 		}
 	})
 	return found
-}
-
-// LastHandshake is when the peer last completed a handshake; zero if never
-// (or if the peer is unknown). WireGuard renews it at least every two
-// minutes while packets flow, and keepalives make them flow.
-func (t *Tunnel) LastHandshake(key Key) time.Time {
-	var sec, nsec int64
-	want := hex.EncodeToString(key[:])
-	current := false
-	_ = t.ipcGet(func(k, v string) {
-		switch k {
-		case "public_key":
-			current = v == want
-		case "last_handshake_time_sec":
-			if current {
-				sec, _ = strconv.ParseInt(v, 10, 64)
-			}
-		case "last_handshake_time_nsec":
-			if current {
-				nsec, _ = strconv.ParseInt(v, 10, 64)
-			}
-		}
-	})
-	if sec == 0 && nsec == 0 {
-		return time.Time{}
-	}
-	return time.Unix(sec, nsec)
 }
 
 // Endpoint is where the peer's packets last came from; invalid if none yet.
@@ -278,12 +250,12 @@ func (t *Tunnel) Owns(rawURL string) bool {
 
 // ListenUDP receives datagrams on this end's tunnel address.
 func (t *Tunnel) ListenUDP(port int) (net.PacketConn, error) {
-	return t.net.ListenUDPAddrPort(netip.AddrPortFrom(t.address, uint16(port)))
+	return t.net.ListenUDPAddrPort(netip.AddrPortFrom(t.cfg.Address, uint16(port)))
 }
 
 // Listen accepts TCP connections on this end's tunnel address.
 func (t *Tunnel) Listen(port int) (net.Listener, error) {
-	return t.net.ListenTCPAddrPort(netip.AddrPortFrom(t.address, uint16(port)))
+	return t.net.ListenTCPAddrPort(netip.AddrPortFrom(t.cfg.Address, uint16(port)))
 }
 
 // Close stops the tunnel; open connections through it fail.

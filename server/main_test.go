@@ -6,10 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +22,8 @@ import (
 
 	"cozycast/internal/auth"
 	"cozycast/internal/config"
+	"cozycast/internal/diag"
+	"cozycast/internal/egress"
 	"cozycast/internal/httpapi"
 	"cozycast/internal/hub"
 	"cozycast/internal/neko"
@@ -153,7 +158,7 @@ func TestShutdownWaitsForRoomHandlers(t *testing.T) {
 				shutdownCtx, stop = context.WithTimeout(ctx, time.Second)
 				defer stop()
 			}
-			go func() { finished <- shutdown(shutdownCtx, []*http.Server{srv.Config}, api) }()
+			go func() { finished <- shutdown(shutdownCtx, []*http.Server{srv.Config}, nil, api) }()
 			select {
 			case <-deleting:
 			case <-ctx.Done():
@@ -197,6 +202,69 @@ func TestShutdownWaitsForRoomHandlers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A download running through the rooms' proxy must neither use up the time to
+// shut down nor keep the website from closing.
+func TestShutdownEndsProxiesAtOnce(t *testing.T) {
+	st, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	api := httpapi.New(httpapi.Deps{Store: st, Auth: auth.New(st, false), Hub: hub.New(st, t.TempDir(), nil)})
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer site.Close()
+	proxy := egress.New()
+	proxy.Allow = func(netip.Addr) bool { return true }
+	proxySrv, webSrv := httptest.NewServer(proxy), httptest.NewServer(api.Handler())
+	defer proxySrv.Close()
+	defer webSrv.Close()
+	proxyURL, _ := url.Parse(proxySrv.URL)
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	res, err := client.Get(site.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := shutdown(ctx, []*http.Server{webSrv.Config}, []*http.Server{proxySrv.Config}, api); err != nil {
+		t.Errorf("shutdown: %v", err)
+	}
+}
+
+// Why the server ended is what one looks for in the diagnostics.
+func TestFatalErrorIsInDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("COZYCAST_DATA_DIR", dir)
+	t.Setenv("COZYCAST_NEKO_SECRET", "test secret")
+	t.Setenv("COZYCAST_LISTEN", "invalid listen address")
+	log := slog.Default()
+	defer slog.SetDefault(log)
+	fatal := run(nil, io.Discard)
+	if fatal == nil {
+		t.Fatal("the server ran")
+	}
+	diagnostics, err := diag.Open(context.Background(), filepath.Join(dir, transfer.DiagnosticsDatabase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer diagnostics.Close()
+	list, err := diagnostics.Entries(context.Background(), diag.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range list {
+		if e.Msg == "fatal" && strings.Contains(fmt.Sprint(e.Attrs["err"]), "invalid listen address") {
+			return
+		}
+	}
+	t.Errorf("%v is not among %+v", fatal, list)
 }
 
 func TestResetAdminCommand(t *testing.T) {

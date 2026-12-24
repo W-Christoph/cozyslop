@@ -4,6 +4,9 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -86,6 +89,107 @@ func TestUDPFlowsPerSender(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if _, err := pc.WriteTo([]byte("x"), a.LocalAddr()); err == nil {
 		t.Fatal("port still open after ctx ended")
+	}
+}
+
+// Junk from many ports gets no answer from the room: it must not keep the
+// next viewer out.
+func TestUDPJunkDoesNotKeepViewersOut(t *testing.T) {
+	room, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer room.Close()
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, from, err := room.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if string(buf[:n]) == "viewer" {
+				room.WriteTo([]byte("media"), from)
+			}
+		}
+	}()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var flows atomic.Int32
+	go fwd.UDP(ctx, pc, func(ctx context.Context) (net.Conn, error) {
+		flows.Add(1)
+		return (&net.Dialer{}).DialContext(ctx, "udp", room.LocalAddr().String())
+	}, time.Minute)
+	for deadline := time.Now().Add(10 * time.Second); flows.Load() < fwd.MaxFlows; {
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d flows", flows.Load())
+		}
+		c, err := net.Dial("udp", pc.LocalAddr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Write([]byte("junk"))
+		c.Close()
+	}
+	viewer, err := net.Dial("udp", pc.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	// A browser repeats its connectivity checks for a while.
+	buf := make([]byte, 2048)
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		viewer.Write([]byte("viewer"))
+		viewer.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		if n, err := viewer.Read(buf); err == nil && string(buf[:n]) == "media" {
+			return
+		}
+	}
+	t.Fatal("the viewer got no answer")
+}
+
+// flakyListener is out of file descriptors the first time.
+type flakyListener struct {
+	net.Listener
+	failed atomic.Bool
+}
+
+func (l *flakyListener) Accept() (net.Conn, error) {
+	if l.failed.CompareAndSwap(false, true) {
+		return nil, &net.OpError{Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", syscall.EMFILE)}
+	}
+	return l.Listener.Accept()
+}
+
+func TestTCPGoesOnAfterAcceptError(t *testing.T) {
+	target := tcpEcho(t)
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inner.Close()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		fwd.TCP(context.Background(), &flakyListener{Listener: inner}, func(ctx context.Context) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", target)
+		})
+	}()
+	c, err := net.Dial("tcp", inner.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	roundTrip(t, c, "hello", "hello")
+	// Closed is closed: no reason to try again.
+	inner.Close()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still accepting on a closed listener")
 	}
 }
 

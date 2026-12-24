@@ -98,8 +98,11 @@ func (w *Watchdog) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-t.C:
-			w.check(ctx, now, now.Sub(last)-w.Every)
+		case <-t.C:
+			// Not the time the ticker sends: that is when the tick was due,
+			// however late it is read.
+			now := time.Now()
+			w.check(ctx, now, max(0, now.Sub(last)-w.Every))
 			last = now
 		}
 	}

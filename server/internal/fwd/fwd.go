@@ -26,6 +26,12 @@ func TCP(ctx context.Context, l net.Listener, dial Dial) {
 	for {
 		c, err := l.Accept()
 		if err != nil {
+			// As net/http does: out of file descriptors for a moment is no
+			// reason to stop listening for good.
+			if ne, ok := err.(net.Error); ok && ne.Temporary() && ctx.Err() == nil {
+				time.Sleep(50 * time.Millisecond)
+				continue
+			}
 			return
 		}
 		go func() {
@@ -52,10 +58,16 @@ func TCP(ctx context.Context, l net.Listener, dial Dial) {
 // MaxFlows bounds the senders forwarded at once on one port.
 const MaxFlows = 1024
 
+// unanswered is how long a sender the other end does not answer keeps its
+// flow. neko answers viewers at once and strangers never: without this, a
+// little junk from many ports would keep every flow taken.
+const unanswered = 2 * time.Second
+
 // UDP forwards datagrams arriving on pc: each sender gets its own flow from
 // dial, and what comes back on it goes to that sender. Media is UDP, and
 // WebRTC keeps its flows busy (keepalives at least every few seconds); a
-// flow quiet for idle ends. When ctx ends, pc and every flow are closed.
+// flow quiet for idle, or not answered at first, ends. When ctx ends, pc and
+// every flow are closed.
 func UDP(ctx context.Context, pc net.PacketConn, dial Dial, idle time.Duration) {
 	type flow struct {
 		conn net.Conn
@@ -99,16 +111,18 @@ func UDP(ctx context.Context, pc net.PacketConn, dial Dial, idle time.Duration) 
 						conn.Close()
 					}()
 					back := make([]byte, 64<<10)
+					wait := min(idle, unanswered)
 					for {
-						conn.SetReadDeadline(time.Now().Add(idle))
+						conn.SetReadDeadline(time.Now().Add(wait))
 						n, err := conn.Read(back)
 						if err != nil {
 							var ne net.Error
-							if errors.As(err, &ne) && ne.Timeout() && time.Since(time.Unix(0, f.last.Load())) < idle {
+							if errors.As(err, &ne) && ne.Timeout() && wait == idle && time.Since(time.Unix(0, f.last.Load())) < idle {
 								continue // the sender is still talking
 							}
 							return
 						}
+						wait = idle
 						f.last.Store(time.Now().UnixNano())
 						pc.WriteTo(back[:n], from)
 					}

@@ -197,7 +197,7 @@ func readArchive(ctx context.Context, archivePath, staging string, summary *Summ
 		if err != nil {
 			return old, nil, fmt.Errorf("read import archive: %w", err)
 		}
-		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
+		if h.Typeflag != tar.TypeReg {
 			continue
 		}
 		if h.Name == "export.json" {

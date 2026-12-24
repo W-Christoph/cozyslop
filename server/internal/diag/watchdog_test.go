@@ -86,6 +86,40 @@ func TestWatchdogStall(t *testing.T) {
 	}
 }
 
+// A process that stood still is late by when it goes on, not by when the
+// tick was due.
+func TestWatchdogLate(t *testing.T) {
+	lag := StuckLag
+	StuckLag = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	var checks atomic.Int32
+	w := &Watchdog{Every: 300 * time.Millisecond}
+	var late atomic.Bool
+	w.Gauges = func(sample map[string]any) {
+		if sample["lag_ms"].(int64) > 100 {
+			late.Store(true)
+		}
+	}
+	w.Locks = func() []Lock {
+		// Less than two ticks: the next one is due meanwhile, and read late.
+		if checks.Add(1) == 2 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		return nil
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); w.Run(ctx) }()
+	for deadline := time.Now().Add(5 * time.Second); checks.Load() < 4 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	StuckLag = lag
+	if !late.Load() {
+		t.Error("200 ms late, and no sample says so")
+	}
+}
+
 func TestWatchdogProbe(t *testing.T) {
 	short(t)
 	ctx := context.Background()

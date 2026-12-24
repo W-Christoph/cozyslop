@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -93,6 +94,8 @@ func Run(ctx context.Context, cfg Config) error {
 		if err := pair(ctx, &cfg, &st); err != nil {
 			return err
 		}
+	} else if cfg.Hub != "" && hubURL(cfg.Hub) != st.Hub {
+		cfg.say("This computer is paired with %s and stays with it; %s is not used.\nTo change servers: ./cozycast.sh forget, then connect again.", st.Hub, hubURL(cfg.Hub))
 	}
 	return connect(ctx, &cfg, st)
 }
@@ -416,6 +419,9 @@ func connect(ctx context.Context, cfg *Config, st state) error {
 		// The check is also what brings the tunnel back after the server
 		// restarted: WireGuard only renews a dead session for real data.
 		code, err := doJSON(ctx, client, http.MethodGet, configURL, "", nil, &res)
+		if err == nil && code == http.StatusOK && (!plain.MatchString(res.Room) || !plain.MatchString(res.NekoToken)) {
+			err = errors.New("it sent an invalid room name or token")
+		}
 		switch {
 		case ctx.Err() != nil:
 			return nil
@@ -501,6 +507,11 @@ func PortsFromEnv(s string) (map[int]string, error) {
 	}
 	return m, nil
 }
+
+// plain is what room names and tokens are made of. The room's entrypoint
+// reads its settings as shell, as root: anything else could be a command,
+// and the server is not to run any on this computer.
+var plain = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 // roomEnv is the room's settings for its entrypoint (COZYCAST_ENV_FILE):
 // its name and neko token, and for viewers' media the server's address and

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"cozycast/internal/egress"
 )
@@ -145,5 +146,66 @@ func TestOwnAddress(t *testing.T) {
 		c.Close()
 	} else if strings.Contains(err.Error(), "not allowed") {
 		t.Error("the server's website is out of reach")
+	}
+}
+
+// One room cannot take all of the server's open files.
+func TestMaxPerClient(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "hello") }))
+	defer site.Close()
+	p := egress.New()
+	p.Allow = func(netip.Addr) bool { return true }
+	p.MaxPerClient = 2
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+	connect := func() (net.Conn, int) {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		fmt.Fprintf(conn, "CONNECT %[1]s HTTP/1.1\r\nHost: %[1]s\r\n\r\n", site.Listener.Addr())
+		reply, err := http.ReadResponse(bufio.NewReader(conn), &http.Request{Method: http.MethodConnect})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn, reply.StatusCode
+	}
+	proxyURL, _ := url.Parse(srv.URL)
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	get := func() int {
+		res, err := client.Get(site.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	first, status := connect()
+	if status != http.StatusOK {
+		t.Fatalf("first tunnel: %d", status)
+	}
+	if got := get(); got != http.StatusOK {
+		t.Fatalf("request beside a tunnel: %d", got)
+	}
+	// The request before is over for the client a moment before it is for
+	// the proxy.
+	eventually(t, "second tunnel", func() bool { _, status := connect(); return status == http.StatusOK })
+	if _, status := connect(); status != http.StatusServiceUnavailable {
+		t.Errorf("third tunnel: %d", status)
+	}
+	if got := get(); got != http.StatusServiceUnavailable {
+		t.Errorf("request beside two tunnels: %d", got)
+	}
+	first.Close()
+	eventually(t, "request after a tunnel ended", func() bool { return get() == http.StatusOK })
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("refused: " + what)
+		}
 	}
 }

@@ -68,17 +68,24 @@ type Proxy struct {
 	// Own is the server's public address, if known. From here it leads to
 	// the machine itself, past a firewall in front of it: only its website
 	// may be reached.
-	Own      netip.Addr
-	Resolver *net.Resolver
-	Log      *slog.Logger
+	Own netip.Addr
+	// MaxPerClient bounds the connections and requests one address (a room)
+	// has under way at once: each costs the server two open files, and the
+	// website needs some too. 0 means no bound.
+	MaxPerClient int
+	Log          *slog.Logger
 
 	once      sync.Once
 	transport *http.Transport
+
+	mu     sync.Mutex
+	active map[string]int // connections and requests under way, by address
 }
 
-// New is the proxy with the defaults: public addresses, no port 25.
+// New is the proxy with the defaults: public addresses, no port 25, and far
+// more connections than Firefox opens through a proxy (32, and WebSockets).
 func New() *Proxy {
-	return &Proxy{BlockedPorts: map[uint16]bool{25: true}}
+	return &Proxy{BlockedPorts: map[uint16]bool{25: true}, MaxPerClient: 512}
 }
 
 func (p *Proxy) allow(ip netip.Addr) bool {
@@ -104,11 +111,7 @@ func (p *Proxy) Dial(ctx context.Context, network, address string) (net.Conn, er
 	if ip, err := netip.ParseAddr(host); err == nil {
 		ips = []netip.Addr{ip}
 	} else {
-		resolver := p.Resolver
-		if resolver == nil {
-			resolver = net.DefaultResolver
-		}
-		if ips, err = resolver.LookupNetIP(ctx, "ip", host); err != nil {
+		if ips, err = net.DefaultResolver.LookupNetIP(ctx, "ip", host); err != nil {
 			return nil, err
 		}
 	}
@@ -127,7 +130,36 @@ func (p *Proxy) Dial(ctx context.Context, network, address string) (net.Conn, er
 	return nil, lastErr
 }
 
+// enter counts a connection or request of client, unless it has too many
+// already; leave takes it back.
+func (p *Proxy) enter(client string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.MaxPerClient > 0 && p.active[client] >= p.MaxPerClient {
+		return false
+	}
+	if p.active == nil {
+		p.active = map[string]int{}
+	}
+	p.active[client]++
+	return true
+}
+
+func (p *Proxy) leave(client string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.active[client]--; p.active[client] == 0 {
+		delete(p.active, client)
+	}
+}
+
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	client, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if !p.enter(client) {
+		http.Error(w, "too many connections at once", http.StatusServiceUnavailable)
+		return
+	}
+	defer p.leave(client)
 	if r.Method == http.MethodConnect {
 		p.connect(w, r)
 		return

@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -196,5 +199,33 @@ func TestHibernateAfterConfig(t *testing.T) {
 		if (err == nil) != (want >= 0) || (err == nil && cfg.HibernateAfter != want) {
 			t.Fatalf("hibernate after %q: %v, %v", value, cfg.HibernateAfter, err)
 		}
+	}
+}
+
+func TestSwitches(t *testing.T) {
+	var logged bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	for value, want := range map[string]string{
+		"true": "on", "TRUE": "on", "1": "on", "on": "on", "Yes": "on", " on ": "on",
+		"false": "off", "0": "off", "Off": "off", "no": "off", "": "", "enabled": "?", "2": "?",
+	} {
+		t.Setenv("SWITCH", value)
+		for _, def := range []bool{false, true} {
+			logged.Reset()
+			if got := envBool("SWITCH", def); got != (want == "on" || want != "off" && def) {
+				t.Errorf("%q, default %v: %v", value, def, got)
+			}
+			if warned := strings.Contains(logged.String(), "SWITCH must be true or false"); warned != (want == "?") {
+				t.Errorf("%q: logged %q", value, logged.String())
+			}
+		}
+	}
+	// A room name that new rooms may not have is kept, with a warning.
+	logged.Reset()
+	rooms, err := parseRooms("default=http://a:8080,living room=http://b:8080")
+	if err != nil || len(rooms) != 2 || strings.Count(logged.String(), "room names should") != 1 || !strings.Contains(logged.String(), `room="living room"`) {
+		t.Errorf("rooms: %v %v, logged %q", rooms, err, logged.String())
 	}
 }

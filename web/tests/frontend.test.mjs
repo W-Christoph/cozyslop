@@ -844,7 +844,7 @@ test('ban date chip reveals a labelled editor and returns focus on Done or Escap
   const f = fixture(t), updates = []
   let focused = 0
   f.elements = { button: { focus() { focused++ } } }
-  const props = { banned: false, until: '', busy: false, name: 'alice', onUntil: (value) => updates.push(value) }
+  const props = { banned: false, until: '', incomplete: false, busy: false, name: 'alice', onUntil: (value) => updates.push(value) }
   const render = () => f.render(BanDate, props)
   const chip = () => nodes(render()).find((n) => n.type === 'button')
   assert.equal(chip().props.children, 'No ban')
@@ -854,7 +854,7 @@ test('ban date chip reveals a labelled editor and returns focus on Done or Escap
   const input = named(render(), 'Input')
   assert.match(input.props['aria-label'], /Banned until for alice/)
   assert.equal(input.props.autoFocus, true)
-  input.props.onInput({ currentTarget: { value: '2026-11-01T12:30' } })
+  input.props.onInput({ currentTarget: { value: '2026-11-01T12:30', validity: { badInput: false } } })
   assert.deepEqual(updates, ['2026-11-01T12:30'])
   button(render(), 'Done').props.onClick()
   assert.equal(named(render(), 'Input'), undefined)
@@ -1691,6 +1691,10 @@ test('desktop waits to forward Ctrl/Meta, preserving copy shortcuts and modifier
 })
 
 
+const passwordInputs = (node) => {
+  const fields = named(node, 'NewPasswordFields')
+  return nodes(fields.type(fields.props)).filter(n => n.type?.name === 'Input')
+}
 test('reset page checks without a session, validates confirmation, and replaces the token URL after redemption', async (t) => {
   const f = fixture(t), requests = [], redirects = []
   f.route = { params: { token: 'secret' } }
@@ -1702,7 +1706,7 @@ test('reset page checks without a session, validates confirmation, and replaces 
   assert.equal(render().props.busy, true)
   await settle()
   assert.equal(render().props.title, 'Set a new password for alice')
-  const inputs = () => nodes(render()).filter(n => n.type?.name === 'Input')
+  const inputs = () => passwordInputs(render())
   assert.equal(inputs()[0].props.minLength, 8)
   assert.equal(inputs()[0].props.maxLength, 72)
   inputs()[0].props.onInput({ currentTarget: { value: 'newpassword' } })
@@ -1730,7 +1734,7 @@ for (const stage of ['check', 'redeem']) {
     const render = () => f.render(ResetPasswordPage)
     render(); await settle()
     if (stage === 'redeem') {
-      for (const input of nodes(render()).filter(n => n.type?.name === 'Input')) input.props.onInput({ currentTarget: { value: 'newpassword' } })
+      for (const input of passwordInputs(render())) input.props.onInput({ currentTarget: { value: 'newpassword' } })
       nodes(render()).find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
       await settle()
     }
@@ -1739,11 +1743,8 @@ for (const stage of ['check', 'redeem']) {
   })
 }
 
-test('admin reset link action generates a private link and copies it', async (t) => {
-  const f = fixture(t), requests = [], copied = []
-  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => copied.push(text) } } })
-  t.after(() => { if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor); else delete globalThis.navigator })
+test('admin reset link action generates a private link to copy', async (t) => {
+  const f = fixture(t), requests = []
   globals(t, { location: { origin: 'https://cozy.test' }, fetch: async (path, init) => {
     requests.push([path, init.method])
     return { ok: true, status: 201, json: async () => ({ token: 'secret', path: '/reset/secret', expiresAt: 86400 }) }
@@ -1756,9 +1757,7 @@ test('admin reset link action generates a private link and copies it', async (t)
   button(render().props.footer, 'Generate link').props.onClick()
   await settle()
   assert.deepEqual(requests, [['/api/admin/users/alice/password-reset', 'POST']])
-  assert.equal(named(render(), 'Input').props.value, 'https://cozy.test/reset/secret')
-  button(render(), 'Copy').props.onClick(); await settle()
-  assert.deepEqual(copied, ['https://cozy.test/reset/secret'])
+  assert.equal(named(render(), 'CopyField').props.value, 'https://cozy.test/reset/secret')
   assert.match(nodes(render()).filter(n => n.type?.name === 'Notice')[0].props.children.join(''), /24 hours, works once, and replaces earlier links/)
 })
 
@@ -1778,6 +1777,7 @@ function roomRefresh(t, fetch) {
   return intervals
 }
 const formSubmit = (node) => nodes(node).find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
+const copyFields = (node) => nodes(node).filter(n => n.type?.name === 'CopyField').map(n => [n.props.label, n.props.value])
 const fieldInput = (node, label) => named(nodes(node).find(n => n.type?.name === 'Field' && n.props.label === label), 'Input')
 
 test('admin Rooms route selects the tab and keeps the admin guard', (t) => {
@@ -1984,12 +1984,9 @@ test('add room validates before calling the API and shows server errors inline',
   assert.equal(named(render(), 'Input').props.value, 'extra', 'failed requests keep the form editable')
 })
 
-test('add room shows token once, copies token and environment, and saves no secret outside the modal', async (t) => {
-  const f = fixture(t), saved = [], copied = [], requests = []
+test('add room shows token once, with the environment, and saves no secret outside the modal', async (t) => {
+  const f = fixture(t), saved = [], requests = []
   let closed = 0
-  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: async text => copied.push(text) } } })
-  t.after(() => { if (original) Object.defineProperty(globalThis, 'navigator', original); else delete globalThis.navigator })
   globals(t, { fetch: async (path, init) => { requests.push([path, init.method]); return roomReply({ ...registeredRoom, nekoToken: 'secret-once' }, 201) } })
   const props = { action: { mode: 'add' }, onClose: () => closed++, onSaved: room => saved.push(room), onRemoved() {} }
   const render = () => f.render(RoomModal, props)
@@ -1998,16 +1995,7 @@ test('add room shows token once, copies token and environment, and saves no secr
   formSubmit(render()); await settle()
   assert.deepEqual(saved, [registeredRoom])
   assert.equal('nekoToken' in saved[0], false)
-  assert.equal(fieldInput(render(), 'Token').props.value, 'secret-once')
-  assert.equal(fieldInput(render(), 'Token').props.readOnly, true)
-  const environment = named(render(), 'Textarea')
-  assert.equal(environment.props.value, 'COZYCAST_ROOM=extra\nCOZYCAST_NEKO_TOKEN=secret-once')
-  let selected = 0
-  environment.props.onFocus({ currentTarget: { select: () => selected++ } })
-  assert.equal(selected, 1)
-  await button(render(), 'Copy').props.onClick()
-  await button(render(), 'Copy environment').props.onClick()
-  assert.deepEqual(copied, ['secret-once', environment.props.value])
+  assert.deepEqual(copyFields(render()), [['Token', 'secret-once'], ['Container environment', 'COZYCAST_ROOM=extra\nCOZYCAST_NEKO_TOKEN=secret-once']])
   assert.match(nodes(render()).find(n => n.type?.name === 'Notice').props.children, /will not be shown again.*New token/)
   assert.equal(nodes(render()).find(n => n.type === 'form'), undefined)
   assert.equal(button(render().props.footer, 'Add room'), undefined)
@@ -2016,7 +2004,7 @@ test('add room shows token once, copies token and environment, and saves no secr
   assert.deepEqual(requests, [['/api/admin/rooms', 'POST']])
   f.unmount()
   const reopened = fixture(t).render(RoomModal, props)
-  assert.equal(fieldInput(reopened, 'Token'), undefined)
+  assert.deepEqual(copyFields(reopened), [])
 })
 
 test('changing a room address starts empty, validates its single field, patches and closes', async (t) => {
@@ -2047,7 +2035,7 @@ test('new room token requires confirmation and explains restarting with its repl
   assert.ok(nodes(render()).some(n => n.type === 'p' && n.props.children.includes('The room’s container must be restarted with the new token.')))
   await button(render().props.footer, 'New token').props.onClick()
   assert.deepEqual(requests, [['/api/admin/rooms/extra/token', 'POST']])
-  assert.equal(fieldInput(render(), 'Token').props.value, 'new-secret')
+  assert.deepEqual(copyFields(render())[0], ['Token', 'new-secret'])
   assert.ok(nodes(render()).some(n => n.type === 'p' && /Restart.*container with the new token/.test(n.props.children)))
   assert.deepEqual(saved, [registeredRoom])
   assert.equal(button(render().props.footer, 'New token'), undefined)
@@ -2109,7 +2097,7 @@ test('pairing requests show code, name and origin, refresh often, and hide when 
   const intervals = roomRefresh(t, async () => roomReply(list))
   const render = () => f.render(PairingRequests, { rooms: [], onAccepted() {} })
   render(); await settle()
-  const section = render()
+  const section = named(render(), 'Section')
   assert.equal(section.props.title, 'Requests')
   const item = nodes(section).find(n => n.type === 'li')
   assert.ok(nodes(item).some(n => n.props?.children === 'K7F2-9QXD-M3TB-60WN'))

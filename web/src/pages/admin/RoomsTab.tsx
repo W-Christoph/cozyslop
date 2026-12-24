@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'preact/hooks'
-import { adminRooms, type AdminRoom } from '../../api'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { adminRooms, errorText, type AdminRoom } from '../../api'
 import { Button } from '../../components/Button'
 import { AdminTable } from '../../components/admin/AdminTable'
 import { PairingRequests } from '../../components/admin/PairingRequests'
@@ -28,20 +28,37 @@ function Connection({ room }: { room: AdminRoom }) {
 export function RoomsTab() {
   const [rooms, setRooms] = useState<AdminRoom[]>([]),
     [error, setError] = useState(''),
+    [loadError, setLoadError] = useState(''),
     [message, setMessage] = useState(''),
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0),
     [starting, setStarting] = useState<string | null>(null),
     [action, setAction] = useState<RoomAction | null>(null)
+  // Counts what the list was given: changes made here, and newer lists. An
+  // answer asked for before one of them may be older: it is asked for again.
+  const changes = useRef(0)
+  async function current() {
+    for (;;) {
+      const at = changes.current, list = await adminRooms.list()
+      if (at === changes.current) { changes.current++; return list }
+    }
+  }
+  function change(next: (list: AdminRoom[]) => AdminRoom[]) {
+    changes.current++
+    setRooms(next)
+  }
+  const put = (room: AdminRoom) =>
+    change((list) => [...list.filter((r) => r.name !== room.name), room].sort((a, b) => a.name.localeCompare(b.name)))
   useEffect(() => {
     let active = true
     setLoading(true)
     setError('')
+    setLoadError('')
     setMessage('')
-    void adminRooms.list().then((list) => {
+    void current().then((list) => {
       if (active) setRooms(list)
     }).catch((e) => {
-      if (active) setError(e instanceof Error ? e.message : 'Something went wrong.')
+      if (active) setLoadError(errorText(e))
     }).finally(() => {
       if (active) setLoading(false)
     })
@@ -49,13 +66,18 @@ export function RoomsTab() {
   }, [refresh])
   // Keep connection states current without the loading spinner.
   useEffect(() => {
+    let active = true
     const timer = window.setInterval(() => {
-      void adminRooms.list().then(setRooms).catch(() => {})
+      void current().then((list) => {
+        if (active) { setRooms(list); setLoadError('') }
+      }).catch((e) => {
+        if (active) setLoadError(errorText(e))
+      })
     }, REFRESH_MS)
-    return () => window.clearInterval(timer)
+    return () => { active = false; window.clearInterval(timer) }
   }, [])
   function saved(room: AdminRoom) {
-    setRooms((list) => [...list.filter((r) => r.name !== room.name), room].sort((a, b) => a.name.localeCompare(b.name)))
+    put(room)
     setMessage(`${room.name} ${action?.mode === 'add' ? 'added' : action?.mode === 'stop' ? 'stopped' : 'updated'}.`)
   }
   async function start(room: AdminRoom) {
@@ -65,10 +87,10 @@ export function RoomsTab() {
     setMessage('')
     try {
       const updated = await adminRooms.start(room.name)
-      setRooms((list) => list.map((r) => r.name === updated.name ? updated : r))
+      change((list) => list.map((r) => r.name === updated.name ? updated : r))
       setMessage(`${room.name} is starting. It shows as Online once its desktop is up.`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setStarting(null)
     }
@@ -80,13 +102,13 @@ export function RoomsTab() {
         <Button variant="primary" icon="plus" disabled={loading} onClick={() => setAction({ mode: 'add' })}>Add room</Button>
       </>}>
       <PairingRequests rooms={rooms} onAccepted={(room) => {
-        setRooms((list) => [...list.filter((r) => r.name !== room.name), room].sort((a, b) => a.name.localeCompare(b.name)))
+        put(room)
         setMessage(`${room.name} accepted. It shows as Online once its computer has connected.`)
       }} />
       {loading && <Spinner label="Loading rooms…" />}
-      {error && <Notice tone="error">{error}</Notice>}
+      {(error || loadError) && <Notice tone="error">{error || loadError}</Notice>}
       {message && <Notice tone="success">{message}</Notice>}
-      {!loading && !error && rooms.length === 0 && <EmptyState icon="monitor" title="No rooms">Add a room to connect a neko container.</EmptyState>}
+      {!loading && !loadError && rooms.length === 0 && <EmptyState icon="monitor" title="No rooms">Add a room to connect a neko container.</EmptyState>}
       {!loading && rooms.length > 0 && <AdminTable headings={['Room', 'Source', 'Connection', 'People', 'Actions']}>
         {rooms.map((room) => <tr key={room.name}>
           <td><a class={styles.name} href={`/room/${encodeURIComponent(room.name)}`}>{room.name}</a></td>
@@ -110,7 +132,7 @@ export function RoomsTab() {
       </AdminTable>}
       {action && <RoomModal key={`${action.mode}:${action.mode === 'add' ? '' : action.room.name}`} action={action}
         onClose={() => setAction(null)} onSaved={saved} onRemoved={(name) => {
-          setRooms((list) => list.filter((room) => room.name !== name))
+          change((list) => list.filter((room) => room.name !== name))
           setMessage(`${name} removed.`)
         }} />}
     </Section>

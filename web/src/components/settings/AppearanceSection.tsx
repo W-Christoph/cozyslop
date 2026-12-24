@@ -50,9 +50,12 @@ export function AppearanceSection() {
     <Section name="theme" title="Theme" description="Colours of the menus and of the room around the stream.">
       <ToggleRow name="deviceTheme" title="Same as device" description="Light when your device is in light mode, Midnight otherwise."
         checked={theme === 'system'} onChange={(on) => updatePreferences({ theme: on ? 'system' : shown })} />
-      <RadioCards<FixedTheme> name="theme" label="Theme" columns={4} mobileColumns={2} value={shown}
-        onChange={(theme) => updatePreferences({ theme })}
-        options={themes.map((option) => ({ ...option, preview: <ThemePreview theme={option.value} /> }))} />
+      {/* The device's theme is already chosen, so picking it is no change: the click has to say it. */}
+      <div onClick={(e) => { if (theme === 'system' && (e.target as HTMLInputElement).value === shown) updatePreferences({ theme: shown }) }}>
+        <RadioCards<FixedTheme> name="theme" label="Theme" columns={4} mobileColumns={2} value={shown}
+          onChange={(theme) => updatePreferences({ theme })}
+          options={themes.map((option) => ({ ...option, preview: <ThemePreview theme={option.value} /> }))} />
+      </div>
     </Section>
     <Section name="accent" title="Accent colour" description="Buttons, highlights and whatever is switched on.">
       <div class={styles.accents} role="radiogroup" aria-label="Accent colour" ref={swatches} onKeyDown={move}>

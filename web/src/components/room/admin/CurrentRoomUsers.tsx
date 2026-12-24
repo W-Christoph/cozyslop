@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api, type AnonGrant, type Permission } from '../../../api'
+import { api, errorText, type AnonGrant, type Permission } from '../../../api'
 import type { User } from '../../../room/protocol'
 import { AdminTable } from '../../admin/AdminTable'
 import { Button } from '../../Button'
@@ -30,7 +30,7 @@ export function CurrentRoomUsers() {
       api.get<AnonGrant[]>(`/api/admin/rooms/${encodeURIComponent(store.room)}/grants`),
     ])
       .then(([permissions, grants]) => { if (active) { setPermissions(permissions); setGrants(grants) } })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Something went wrong.') })
+      .catch((e) => { if (active) setError(errorText(e)) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [store.room, revision, admin])

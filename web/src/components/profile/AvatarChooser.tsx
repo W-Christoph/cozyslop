@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import Cropper from 'cropperjs'
+import { DEFAULT_AVATAR } from '../../room/people'
 import { Modal } from '../Modal'
 import { Button } from '../Button'
 import { Icon } from '../ui/Icon'
@@ -56,7 +57,9 @@ export function AvatarChooser({
   }
   function crop() {
     try {
-      const canvas = cropper.current?.getCroppedCanvas()
+      // The server keeps 256 px and takes at most 5 MiB, which a large photo's
+      // crop would exceed.
+      const canvas = cropper.current?.getCroppedCanvas({ maxWidth: 512, maxHeight: 512, imageSmoothingQuality: 'high' })
       if (!canvas) {
         setError('Could not crop this image.')
         return
@@ -86,7 +89,7 @@ export function AvatarChooser({
           onClick={() => input.current?.click()}
           aria-label="Change avatar"
         >
-          <img src={avatar || '/png/default_avatar.png'} alt="Avatar" />
+          <img src={avatar || DEFAULT_AVATAR} alt="Avatar" />
           <span class={styles.overlay}>Change</span>
           <span class={styles.badge}><Icon name="upload" size={14} /></span>
         </button>

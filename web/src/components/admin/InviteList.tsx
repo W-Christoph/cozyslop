@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api, type InviteView } from '../../api'
+import { api, errorText, type InviteView } from '../../api'
 import { Button } from '../Button'
 import { Badge } from '../ui/Badge'
+import { copyText } from '../ui/CopyField'
 import { EmptyState } from '../ui/EmptyState'
 import { Spinner } from '../ui/Spinner'
 import { Notice } from '../ui/Notice'
@@ -29,7 +30,7 @@ export function InviteList({ room }: { room?: string }) {
       })
       .catch((e) => {
         if (active)
-          setError(e instanceof Error ? e.message : 'Something went wrong.')
+          setError(errorText(e))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -47,7 +48,7 @@ export function InviteList({ room }: { room?: string }) {
       setInvites((list) => list.filter((invite) => invite.code !== code))
       setMessage('Invite deleted.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -55,15 +56,13 @@ export function InviteList({ room }: { room?: string }) {
   async function copy(path: string) {
     setError('')
     setMessage('')
-    try {
-      await navigator.clipboard.writeText(location.origin + path)
-      setMessage('Link copied.')
-    } catch {
-      setError('Could not copy the link. Select it and copy it manually.')
-    }
+    if (await copyText(location.origin + path)) setMessage('Link copied.')
+    else setError('Could not copy the link. Select it and copy it manually.')
   }
-  const expires = (invite: InviteView) =>
-    invite.expiresAt === null ? 'Never expires' : `${invite.valid ? 'Expires' : 'Expired'} ${new Date(invite.expiresAt * 1000).toLocaleString()}`
+  const expires = (invite: InviteView) => invite.expiresAt === null ? 'Never expires'
+    : `${invite.expiresAt * 1000 > Date.now() ? 'Expires' : 'Expired'} ${new Date(invite.expiresAt * 1000).toLocaleString()}`
+  const status = (invite: InviteView) => invite.valid ? 'Active'
+    : invite.maxUses !== null && invite.uses >= invite.maxUses ? 'Used up' : 'Expired'
   return (
     <>
       {loading && <Spinner label="Loading invites…" />}
@@ -84,12 +83,11 @@ export function InviteList({ room }: { room?: string }) {
                   {invite.name || <span class={styles.unnamed}>Unnamed</span>}
                   <Badge icon={invite.temporary ? 'eye' : 'ticket'}>{invite.temporary ? 'Temporary' : 'Invite'}</Badge>
                 </div>
-                <a class={styles.link} href={invite.path}>
-                  {location.origin + invite.path}
-                </a>
+                {/* Text to select, not a link: following it is for whoever is invited. */}
+                <span class={styles.link}>{location.origin + invite.path}</span>
               </td>
               <td>
-                <Badge tone={invite.valid ? 'success' : 'warning'} title={expires(invite)}>{invite.valid ? 'Active' : 'Expired'}</Badge>
+                <Badge tone={invite.valid ? 'success' : 'warning'} title={expires(invite)}>{status(invite)}</Badge>
                 <div class={styles.expires}>{expires(invite)}</div>
               </td>
               <td class={styles.uses} data-label="Uses">

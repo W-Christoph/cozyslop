@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { api, type Me } from '../../api'
+import { api, errorText, type Me } from '../../api'
 import { me, preferences, updatePreferences } from '../../app/state'
 import { Notice } from '../ui/Notice'
 import { RadioCards } from '../ui/RadioCards'
@@ -17,7 +17,7 @@ function TakePart() {
     try {
       me.value = (await api.put<{ user: Me }>('/api/me/watchlog', { off: !on })).user
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks'
-import { dumpUrl, type DiagEntry } from '../../api'
+import { dumpUrl, errorText, type DiagEntry } from '../../api'
 import { Button } from '../Button'
 import { Badge } from '../ui/Badge'
 import { Notice } from '../ui/Notice'
@@ -43,7 +43,7 @@ export function Incidents({ stalls, boots, loadDump, onAround, open = {} }: {
       const text = await loadDump(name)
       setDumps((d) => d[name] ? { ...d, [name]: { state: 'shown', text } } : d)
     } catch (e) {
-      const error = e instanceof Error ? e.message : 'Something went wrong.'
+      const error = errorText(e)
       setDumps((d) => d[name] ? { ...d, [name]: { state: 'failed', error } } : d)
     }
   }

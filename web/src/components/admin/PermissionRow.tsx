@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api, type Permission, type RoomInfo } from '../../api'
+import { api, errorText, type Permission, type RoomInfo } from '../../api'
 import { Button } from '../Button'
 import { PermissionFields } from './PermissionFields'
 import { Notice } from '../ui/Notice'
@@ -32,6 +32,7 @@ export function PermissionRow({
   room,
   rooms,
   creating = false,
+  isTaken,
   onSaved,
   onDeleted,
 }: {
@@ -39,17 +40,20 @@ export function PermissionRow({
   room?: string
   rooms: RoomInfo[]
   creating?: boolean
+  isTaken?: (room: string, username: string) => Promise<boolean> // creating: whether there is one already
   onSaved: (permission: Permission) => void
   onDeleted: () => void
 }) {
   const [draft, setDraft] = useState(permission),
-    [until, setUntil] = useState(datetime(permission.bannedUntil))
+    [until, setUntil] = useState(datetime(permission.bannedUntil)),
+    [incomplete, setIncomplete] = useState(false) // the ban date is half typed
   const [error, setError] = useState(''),
     [status, setStatus] = useState(''),
     [busy, setBusy] = useState(false)
   useEffect(() => {
     setDraft(permission)
     setUntil(datetime(permission.bannedUntil))
+    setIncomplete(false)
   }, [permission])
   function change(update: Partial<Permission>) {
     setDraft((value) => ({ ...value, ...update }))
@@ -60,6 +64,10 @@ export function PermissionRow({
     setStatus('')
     if (!draft.room || !draft.username.trim()) {
       setError('Please choose a room and enter a username.')
+      return
+    }
+    if (incomplete) {
+      setError('The ban date is incomplete.')
       return
     }
     const bannedUntil =
@@ -74,6 +82,11 @@ export function PermissionRow({
       draft
     setBusy(true)
     try {
+      // Saving replaces the whole permission, a ban included.
+      if (creating && await isTaken?.(draft.room, draft.username.trim())) {
+        setError(`${draft.username.trim()} already has a permission in ${draft.room}. Change it in the table below.`)
+        return
+      }
       const result = await api.put<Permission>(
         `/api/admin/permissions/${encodeURIComponent(draft.room)}/${encodeURIComponent(draft.username.trim())}`,
         {
@@ -92,12 +105,12 @@ export function PermissionRow({
       setUntil(creating ? '' : datetime(result.bannedUntil))
       setStatus(creating ? 'Permission added.' : 'Saved.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
   }
-  const dirty = (creating && !!draft.username.trim()) || until !== datetime(permission.bannedUntil) ||
+  const dirty = (creating && !!draft.username.trim()) || incomplete || until !== datetime(permission.bannedUntil) ||
     (Object.keys(draft) as (keyof Permission)[]).some((key) => key !== 'bannedUntil' && draft[key] !== permission[key])
   async function remove() {
     setBusy(true)
@@ -109,7 +122,7 @@ export function PermissionRow({
       )
       onDeleted()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -126,9 +139,11 @@ export function PermissionRow({
         creating={creating}
         busy={busy}
         until={until}
+        incomplete={incomplete}
         onChange={change}
-        onUntil={(value) => {
+        onUntil={(value, incomplete) => {
           setUntil(value)
+          setIncomplete(incomplete)
           setStatus('')
         }}
       />
@@ -145,6 +160,7 @@ export function PermissionRow({
               onClick={() => {
                 setDraft(blankPermission(room ?? rooms[0]?.name))
                 setUntil('')
+                setIncomplete(false)
                 setError('')
                 setStatus('')
               }}

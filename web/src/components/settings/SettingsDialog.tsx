@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from 'preact/hooks'
+import { errorText } from '../../api'
 import { logout, me, preferences, serverSettings, settingsOpen, type SettingsSection } from '../../app/state'
 import { Button } from '../Button'
 import { Modal } from '../Modal'
@@ -70,7 +71,7 @@ export function SettingsDialog({ onClose }: { onClose?: () => void }) {
       // Closed in the meantime: a finished request must not reopen it.
       if (settingsOpen.value) settingsOpen.value = 'account'
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     }
   }
   function go(id: string, then?: () => void) {

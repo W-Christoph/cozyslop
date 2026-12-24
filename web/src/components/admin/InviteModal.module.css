@@ -1,4 +1,2 @@
 .group { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
-.link { display: flex; gap: var(--space-2); }
-.code.code { font-family: var(--font-mono); font-size: var(--text-sm); }

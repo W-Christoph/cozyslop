@@ -19,6 +19,7 @@ web/src/
   room/protocol.ts    room WebSocket messages (mirror of server/internal/hub/protocol.go)
   room/store.ts       RoomStore: one joined room as signals + actions
   room/useRoom.ts     hook that owns a RoomStore for a component's lifetime
+  room/people.ts      what the room says about a person: picture, sound state, mention name
   room/network.ts     StreamNetwork: goes to TCP or buffers more on a bad network
   neko/               neko protocol client (video, input); do not use from pages
   pages/              one component per route; pages/admin/ for the admin area
@@ -26,7 +27,7 @@ web/src/
   components/ui/      shared parts of pages and windows: Icon, Dialog, SettingsLayout
                       (navigation left, section right), Section/SettingRow/ToggleRow,
                       Field/Input/Select/Checkbox, Switch, RadioCards, Slider, Badge,
-                      Notice, Avatar, EmptyState
+                      Notice, Avatar, EmptyState, CopyField, NewPasswordFields
   components/settings/ the personal settings window, a component per page, and its search
                       (`settingsIndex.ts`); opened through `settingsOpen` in app/state.ts
   styles/tokens.css   design tokens (themes, accent colours)
@@ -95,7 +96,10 @@ web/public/           static files served at / (svg/, png/, audio/), same paths 
   the room page). Local UI state with hooks. Signals are read with `.value`
   in render.
 - **Server calls**: only through `api.ts`. `ApiError.message` is meant for
-  users; show it as-is. Endpoints are documented in `docs/api.md`.
+  users; show it as-is (`errorText`). Endpoints are documented in `docs/api.md`.
+- **Pages that stay open** ask again with `useRefresh` (every 30 s, and when
+  the tab is looked at again). A refresh that fails changes nothing on
+  screen, and no answer replaces something newer.
 - **Back** closes the window or menu on top instead of leaving the page
   (`ui/backCloses`, a history entry per open one; `useDialogFocus` calls it).
 - **No `alert()`/`confirm()` for normal flow**: inline messages or the shared

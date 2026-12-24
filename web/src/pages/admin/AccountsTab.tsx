@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api, type AdminUser } from '../../api'
+import { api, errorText, type AdminUser } from '../../api'
 import { me } from '../../app/state'
 import { Button } from '../../components/Button'
 import { Modal } from '../../components/Modal'
@@ -32,7 +32,7 @@ export function AccountsTab() {
       })
       .catch((e) => {
         if (active)
-          setError(e instanceof Error ? e.message : 'Something went wrong.')
+          setError(errorText(e))
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -58,7 +58,7 @@ export function AccountsTab() {
       )
       setStatus(`${username} updated.`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -73,7 +73,7 @@ export function AccountsTab() {
       setDeleting(null)
       setStatus(`${username} deleted.`)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
       setDeleting(null)
     } finally {
       setBusy(false)

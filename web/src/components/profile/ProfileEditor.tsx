@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from 'preact/hooks'
 import { HexColorInput, HexColorPicker } from 'react-colorful'
-import { api, type Me } from '../../api'
+import { api, errorText, type Me } from '../../api'
 import { me } from '../../app/state'
+import { DEFAULT_AVATAR } from '../../room/people'
 import { Button } from '../Button'
 import { ChatPreview } from '../settings/ChatPreview'
 import { Badge } from '../ui/Badge'
@@ -80,7 +81,7 @@ export function ProfileEditor({ onDirtyChange }: { onDirtyChange?: (dirty: boole
       }
       setMessage('Profile saved.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -95,7 +96,7 @@ export function ProfileEditor({ onDirtyChange }: { onDirtyChange?: (dirty: boole
       setBlob(null)
       setMessage('Avatar removed.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -159,7 +160,7 @@ export function ProfileEditor({ onDirtyChange }: { onDirtyChange?: (dirty: boole
         </div>
         <div class={styles.result}>
           <span class={formStyles.label}>Preview</span>
-          <ChatPreview nickname={nickname || user.nickname} color={color} avatarUrl={avatar || '/png/default_avatar.png'} />
+          <ChatPreview nickname={nickname || user.nickname} color={color} avatarUrl={avatar || DEFAULT_AVATAR} />
         </div>
       </div>
 

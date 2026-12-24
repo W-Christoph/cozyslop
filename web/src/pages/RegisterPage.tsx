@@ -1,35 +1,50 @@
 import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
+import { api, ApiError, errorText } from '../api'
 import { me, pendingInvite, register, serverSettings } from '../app/state'
 import { AuthLayout } from '../components/PageLayout'
 import { Button, ButtonLink } from '../components/Button'
 import { Field, Input } from '../components/ui/Field'
 import formStyles from '../components/ui/Form.module.css'
+import { NewPasswordFields, useNewPassword } from '../components/ui/NewPasswordFields'
 import { Notice } from '../components/ui/Notice'
+
+async function inviteGone(code: string) {
+  try {
+    await api.get(`/api/invites/${encodeURIComponent(code)}`)
+    return false
+  } catch (e) {
+    return e instanceof ApiError && e.status === 404
+  }
+}
 
 export function RegisterPage() {
   const { route } = useLocation()
-  const [pending] = useState(() => pendingInvite.get())
-  const [inviteCode, setInviteCode] = useState(pending ?? '')
-  const [username, setUsername] = useState(''),
-    [password, setPassword] = useState(''),
-    [confirmation, setConfirmation] = useState('')
+  const [invited] = useState(() => !!pendingInvite.get())
+  const [inviteCode, setInviteCode] = useState(() => pendingInvite.get() ?? '')
+  const [username, setUsername] = useState('')
+  const fresh = useNewPassword()
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
-  const inviteOnly = serverSettings.value.registration === 'invite' && !pending
+  const inviteOnly = serverSettings.value.registration === 'invite' && !invited
   async function submit() {
-    setError('')
-    if (password !== confirmation) {
-      setError('Passwords do not match')
-      return
-    }
+    setError(fresh.error)
+    if (fresh.error) return
     setBusy(true)
     try {
-      await register(username, password, inviteCode)
+      await register(username, fresh.password, inviteCode)
       pendingInvite.clear()
       route('/')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
+      // A code that has run out would stand in the way of every try from here.
+      if (inviteCode && e instanceof ApiError && e.status === 400 && await inviteGone(inviteCode)) {
+        if (pendingInvite.get() === inviteCode) pendingInvite.clear()
+        if (serverSettings.value.registration === 'open') {
+          setInviteCode('')
+          setError(`${errorText(e)} You can sign up without one.`)
+        }
+      }
     } finally {
       setBusy(false)
     }
@@ -69,30 +84,10 @@ export function RegisterPage() {
             onInput={(e) => setUsername(e.currentTarget.value)}
           />
         </Field>
-        <Field label="Password" hint="At least 8 characters.">
+        <NewPasswordFields value={fresh} label="Password" />
+        <Field label="Invite code" hint={inviteCode && inviteCode === pendingInvite.get() ? 'From your invite link.'
+          : serverSettings.value.registration === 'open' ? 'Optional.' : undefined}>
           <Input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            maxLength={72}
-            value={password}
-            onInput={(e) => setPassword(e.currentTarget.value)}
-          />
-        </Field>
-        <Field label="Confirm password">
-          <Input
-            type="password"
-            autoComplete="new-password"
-            required
-            maxLength={72}
-            value={confirmation}
-            onInput={(e) => setConfirmation(e.currentTarget.value)}
-          />
-        </Field>
-        <Field label="Invite code" hint={pending ? 'From your invite link.' : 'Optional.'}>
-          <Input
-            readOnly={!!pending}
             value={inviteCode}
             onInput={(e) => setInviteCode(e.currentTarget.value)}
           />

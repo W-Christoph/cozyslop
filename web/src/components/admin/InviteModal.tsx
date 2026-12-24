@@ -1,7 +1,8 @@
 import { useId, useState } from 'preact/hooks'
-import { api, type InviteView } from '../../api'
+import { api, errorText, type InviteView } from '../../api'
 import { Modal } from '../Modal'
 import { Button } from '../Button'
+import { CopyField } from '../ui/CopyField'
 import { Field, Input, Select } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 import { RadioCards } from '../ui/RadioCards'
@@ -25,13 +26,11 @@ export function InviteModal({
     [expiry, setExpiry] = useState('5')
   const [link, setLink] = useState(''),
     [error, setError] = useState(''),
-    [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false)
   const form = useId()
   async function generate() {
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       const invite = await api.post<InviteView>('/api/admin/invites', {
         room,
@@ -45,22 +44,14 @@ export function InviteModal({
       })
       setLink(location.origin + invite.path)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
   }
-  async function copy() {
-    setError('')
-    setMessage('')
-    try {
-      await navigator.clipboard.writeText(link)
-      setMessage('Link copied.')
-    } catch {
-      setError('Could not copy the link. Select it and copy it manually.')
-    }
-  }
-  const changed = () => { setLink(''); setMessage('') }
+  // The link is for the options as they were: they stay put while it is made,
+  // and changing them afterwards takes it away.
+  const changed = () => setLink('')
   return (
     <Modal title={`Invite to ${room}`} onClose={onClose} footer={<>
       <Button onClick={onClose}>{link ? 'Done' : 'Cancel'}</Button>
@@ -76,22 +67,23 @@ export function InviteModal({
           void generate()
         }}
       >
-        <RadioCards name="inviteType" label="Kind of link" columns={2} value={temporary ? 'access' : 'invite'}
+        <RadioCards name="inviteType" label="Kind of link" columns={2} disabled={busy} value={temporary ? 'access' : 'invite'}
           onChange={(value) => { setTemporary(value === 'access'); changed() }}
           options={[
-            { value: 'invite', label: 'Invite', description: 'An account that opens it keeps access to the room.' },
+            { value: 'invite', label: 'Invite', description: 'An account that joins with it keeps access to the room.' },
             { value: 'access', label: 'Temporary', description: 'Lets anyone in without an account, for that visit.' },
           ]} />
         <div class={styles.group}>
           <div class={formStyles.label}>Whoever uses it may</div>
-          <ToggleRow title="Use the remote" checked={remote} onChange={(value) => { setRemote(value); changed() }} />
-          <ToggleRow title="Post images in chat" checked={image} onChange={(value) => { setImage(value); changed() }} />
-          <ToggleRow title="Upload files to the desktop" checked={upload} onChange={(value) => { setUpload(value); changed() }} />
+          <ToggleRow title="Use the remote" checked={remote} disabled={busy} onChange={(value) => { setRemote(value); changed() }} />
+          <ToggleRow title="Post images in chat" checked={image} disabled={busy} onChange={(value) => { setImage(value); changed() }} />
+          <ToggleRow title="Upload files to the desktop" checked={upload} disabled={busy} onChange={(value) => { setUpload(value); changed() }} />
         </div>
         <div class={styles.pair}>
           <Field label="Max uses">
             <Select
               value={maxUses}
+              disabled={busy}
               onChange={(e) => { setMaxUses(e.currentTarget.value); changed() }}
             >
               <option value="1">1</option>
@@ -103,6 +95,7 @@ export function InviteModal({
           <Field label="Expires after">
             <Select
               value={expiry}
+              disabled={busy}
               onChange={(e) => { setExpiry(e.currentTarget.value); changed() }}
             >
               <option value="5">5 minutes</option>
@@ -116,24 +109,12 @@ export function InviteModal({
           <Input
             maxLength={64}
             value={name}
+            disabled={busy}
             onInput={(e) => { setName(e.currentTarget.value); changed() }}
           />
         </Field>
-        {link && (
-          <Field label="Link">
-            <div class={styles.link}>
-              <Input
-                class={styles.code}
-                readOnly
-                value={link}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-              <Button icon="copy" onClick={copy}>Copy</Button>
-            </div>
-          </Field>
-        )}
+        {link && <CopyField key={link} label="Link" value={link} />}
         {error && <Notice tone="error">{error}</Notice>}
-        {message && <Notice tone="success">{message}</Notice>}
       </form>
     </Modal>
   )

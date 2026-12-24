@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { api } from '../../../api'
+import { api, errorText } from '../../../api'
 import { AdminTable } from '../../admin/AdminTable'
 import { Button } from '../../Button'
 import { Badge } from '../../ui/Badge'
@@ -33,7 +33,7 @@ export function AnonymousBans() {
     setMessage('')
     void api.get<AnonymousBan[]>(`/api/admin/bans?room=${encodeURIComponent(store.room)}`)
       .then((result) => { if (active) setBans(result) })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Something went wrong.') })
+      .catch((e) => { if (active) setError(errorText(e)) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [store.room, revision, admin])
@@ -48,7 +48,7 @@ export function AnonymousBans() {
       setBans((current) => current.filter((ban) => ban.id !== id))
       setMessage('Ban removed.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

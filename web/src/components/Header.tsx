@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
+import { errorText } from '../api'
 import { logout, me, serverSettings, settingsOpen } from '../app/state'
 import { ButtonLink } from './Button'
 import { Avatar } from './ui/Avatar'
@@ -86,7 +87,7 @@ function UserMenu() {
       await logout()
       route('/login')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

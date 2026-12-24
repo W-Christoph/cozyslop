@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { api, type AnonGrant, type Permission } from '../../../api'
+import { api, errorText, type AnonGrant, type Permission } from '../../../api'
 import type { User } from '../../../room/protocol'
 import { blankPermission } from '../../admin/PermissionRow'
 import { Button } from '../../Button'
@@ -62,7 +62,7 @@ export function CurrentRoomUserRow({ user, permission, grant, ready, onSaved, on
       onSaved(saved)
       setMessage('Saved.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -78,7 +78,7 @@ export function CurrentRoomUserRow({ user, permission, grant, ready, onSaved, on
       onGranted(await api.put<AnonGrant>(`/api/admin/rooms/${encodeURIComponent(store.room)}/grants`, { key: user.key, ...given }))
       setMessage('Saved.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

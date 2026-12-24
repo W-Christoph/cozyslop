@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
-import { api, type Permission, type RoomInfo } from '../../api'
+import { api, errorText, type Permission, type RoomInfo } from '../../api'
 import { Spinner } from '../ui/Spinner'
 import { Notice } from '../ui/Notice'
 import { AdminTable } from './AdminTable'
@@ -30,11 +30,7 @@ export function PermissionTable({ room }: { room?: string }) {
         (value) => value.status === 'rejected',
       )
       if (failed?.status === 'rejected')
-        setError(
-          failed.reason instanceof Error
-            ? failed.reason.message
-            : 'Something went wrong.',
-        )
+        setError(errorText(failed.reason))
       setLoading(false)
     })
     return () => {
@@ -60,6 +56,13 @@ export function PermissionTable({ room }: { room?: string }) {
       ),
     )
   }
+  // Asked anew: someone may have used an invite since the table was loaded.
+  async function isTaken(room: string, username: string) {
+    const same = (value: Permission) => value.room === room && value.username === username.toLowerCase()
+    const found = (await api.get<Permission[]>(`/api/admin/permissions?room=${encodeURIComponent(room)}`)).find(same)
+    if (found && !permissions.some(same)) saved(found)
+    return !!found
+  }
   return (
     <>
       {loading && <Spinner label="Loading permissions…" />}
@@ -71,6 +74,7 @@ export function PermissionTable({ room }: { room?: string }) {
           room={room}
           rooms={rooms}
           creating
+          isTaken={isTaken}
           onSaved={saved}
           onDeleted={() => {}}
         />

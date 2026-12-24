@@ -1,12 +1,12 @@
 import { useId, useState } from 'preact/hooks'
-import { adminRooms, type AdminRoom } from '../../api'
+import { adminRooms, errorText, type AdminRoom } from '../../api'
 import { Modal } from '../Modal'
 import { Button } from '../Button'
-import { Field, Input, Textarea } from '../ui/Field'
+import { CopyField } from '../ui/CopyField'
+import { Field, Input } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 import { nekoUrlError, roomNameError } from './roomValidation'
 import formStyles from '../ui/Form.module.css'
-import styles from './RoomModal.module.css'
 
 export type RoomAction = { mode: 'add' } | { mode: 'address' | 'token' | 'remove' | 'stop'; room: AdminRoom }
 
@@ -21,7 +21,6 @@ export function RoomModal({ action, onClose, onSaved, onRemoved }: {
     [nekoUrl, setNekoUrl] = useState('')
   const [token, setToken] = useState(''),
     [error, setError] = useState(''),
-    [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false)
   const form = useId()
   const editing = mode === 'add' || mode === 'address'
@@ -54,19 +53,9 @@ export function RoomModal({ action, onClose, onSaved, onRemoved }: {
         else onClose()
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
-    }
-  }
-  async function copy(value: string, label: string) {
-    setError('')
-    setMessage('')
-    try {
-      await navigator.clipboard.writeText(value)
-      setMessage(`${label} copied.`)
-    } catch {
-      setError('Could not copy. Select the text and copy it manually.')
     }
   }
   const title = token ? `Room token: ${name}` : mode === 'add' ? 'Add room'
@@ -84,16 +73,8 @@ export function RoomModal({ action, onClose, onSaved, onRemoved }: {
         <Notice>The token will not be shown again; you can replace it with “New token”.</Notice>
         <p>{mode === 'token' ? 'Restart the room’s container with the new token and the environment below.'
           : 'Set the environment below on the room’s container, then start or restart it.'}</p>
-        <div class={styles.copyRow}>
-          <Field label="Token">
-            <Input class={styles.code} readOnly value={token} onFocus={(e) => e.currentTarget.select()} />
-          </Field>
-          <Button icon="copy" onClick={() => copy(token, 'Token')}>Copy</Button>
-        </div>
-        <Field label="Container environment">
-          <Textarea class={styles.code} readOnly rows={3} value={environment} onFocus={(e) => e.currentTarget.select()} />
-        </Field>
-        <Button icon="copy" onClick={() => copy(environment, 'Environment')}>Copy environment</Button>
+        <CopyField label="Token" value={token} />
+        <CopyField label="Container environment" what="Environment" rows={3} value={environment} />
       </div> : editing ? <form id={form} class={formStyles.form} noValidate onSubmit={(e) => { e.preventDefault(); void save() }}>
         {mode === 'add' && <Field label="Name" hint="Letters, digits, underscores or hyphens.">
           <Input required autoComplete="off" value={name} disabled={busy} onInput={(e) => setName(e.currentTarget.value)} />
@@ -110,7 +91,6 @@ export function RoomModal({ action, onClose, onSaved, onRemoved }: {
         <p>Chat history, settings and permissions are kept and return if a room with this name is added again.</p>
       </>}
       {error && <Notice tone="error">{error}</Notice>}
-      {message && <Notice tone="success">{message}</Notice>}
     </Modal>
   )
 }

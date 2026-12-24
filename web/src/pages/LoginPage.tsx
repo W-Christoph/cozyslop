@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import { useLocation } from 'preact-iso'
+import { errorText } from '../api'
 import { login, logout, me, pendingInvite, serverSettings } from '../app/state'
 import { AuthLayout } from '../components/PageLayout'
 import { Button, ButtonLink } from '../components/Button'
@@ -22,7 +23,7 @@ export function LoginPage() {
       const code = pendingInvite.get()
       route(code ? `/invite/${encodeURIComponent(code)}` : '/')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -33,7 +34,7 @@ export function LoginPage() {
     try {
       await logout()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

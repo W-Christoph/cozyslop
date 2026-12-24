@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import type { DiagSummary } from '../../api'
 import { Icon } from '../ui/Icon'
 import { Notice } from '../ui/Notice'
+import { ANILIST_LIMIT } from './DiagnosticsCharts'
 import { bytes, plural, when } from './diagFormat'
 import styles from './DiagnosticsOverview.module.css'
 
@@ -22,7 +23,7 @@ export function DiagnosticsOverview({ summary, onPick, actions }: {
     { id: 'errors', label: 'Errors', value: c.errors.toLocaleString(), detail: plural(c.warnings, 'warning', 'warnings'), alarm: false },
     { id: 'requests', label: 'Slow or failed requests', value: c.requests.toLocaleString(), detail: `${c.failedRequests.toLocaleString()} failed`, alarm: false },
     {
-      id: 'anilist', label: 'AniList, busiest minute', value: `${c.anilistPeak} of 90`, alarm: false,
+      id: 'anilist', label: 'AniList, busiest minute', value: `${c.anilistPeak} of ${ANILIST_LIMIT}`, alarm: false,
       detail: `${plural(c.anilist, 'call', 'calls')} · ${bytes(c.anilistSentBytes + c.anilistReceivedBytes)}${c.anilistFailed ? ` · ${c.anilistFailed} failed` : ''}`,
     },
   ]

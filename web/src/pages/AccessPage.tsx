@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation, useRoute } from 'preact-iso'
-import { api } from '../api'
+import { api, errorText } from '../api'
 import { InfoScreen } from '../components/InfoScreen'
 import { Button } from '../components/Button'
 
@@ -25,11 +25,12 @@ export function AccessPage() {
         }
         route(
           `/room/${encodeURIComponent(invite.room)}?access=${encodeURIComponent(code)}`,
+          true, // Back must not come here, only to be sent on again
         )
       })
       .catch((e) => {
         if (active)
-          setError(e instanceof Error ? e.message : 'Something went wrong.')
+          setError(errorText(e))
       })
     return () => {
       active = false

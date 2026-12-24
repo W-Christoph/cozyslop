@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { watchlog, type WatchSite } from '../../api'
+import { errorText, watchlog, type WatchSite } from '../../api'
 import { Button } from '../Button'
 import { Badge } from '../ui/Badge'
 import { Input } from '../ui/Field'
@@ -18,7 +18,7 @@ export function AnimeSites() {
   const [host, setHost] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const fail = (e: unknown) => setError(e instanceof Error ? e.message : 'Something went wrong.')
+  const fail = (e: unknown) => setError(errorText(e))
   useEffect(() => {
     let current = true
     watchlog.sites().then((s) => { if (current) setSites(s) }).catch((e) => { if (current) fail(e) })

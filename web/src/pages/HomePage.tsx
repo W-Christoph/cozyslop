@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'preact/hooks'
-import { api, type RoomInfo } from '../api'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { api, errorText, type RoomInfo } from '../api'
 import { me, serverSettings } from '../app/state'
 import { Button, ButtonLink } from '../components/Button'
 import { PageLayout } from '../components/PageLayout'
+import { useRefresh } from '../components/useRefresh'
 import { InviteModal } from '../components/admin/InviteModal'
 import { Badge } from '../components/ui/Badge'
 import { EmptyState } from '../components/ui/EmptyState'
@@ -18,31 +19,30 @@ const access: Record<RoomInfo['access'], { label: string; icon: IconName } | nul
   public: null,
 }
 export function HomePage() {
-  const [rooms, setRooms] = useState<RoomInfo[]>([]),
+  // null until they have loaded.
+  const [rooms, setRooms] = useState<RoomInfo[] | null>(null),
     [inviteRoom, setInviteRoom] = useState<string | null>(null)
-  const [error, setError] = useState(''),
-    [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const username = me.value?.username
-  useEffect(() => {
-    let active = true
-    setLoading(true)
-    setError('')
-    void api
-      .get<RoomInfo[]>('/api/rooms')
-      .then((res) => {
-        if (active) setRooms(res)
-      })
-      .catch((e) => {
-        if (active)
-          setError(e instanceof Error ? e.message : 'Something went wrong.')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
+  const asked = useRef(0)
+  async function load() {
+    const at = ++asked.current
+    try {
+      const res = await api.get<RoomInfo[]>('/api/rooms')
+      if (at !== asked.current) return
+      setRooms(res)
+      setError('')
+    } catch (e) {
+      if (at === asked.current) setError(errorText(e))
     }
+  }
+  useEffect(() => {
+    setRooms(null)
+    setError('')
+    void load()
+    return () => { asked.current++ }
   }, [username])
+  useRefresh(load)
   return (
     <PageLayout narrow title="Rooms" subtitle="Pick a room and watch together.">
       {inviteRoom !== null && (
@@ -54,15 +54,15 @@ export function HomePage() {
           <p>{serverSettings.value.message}</p>
         </div>
       )}
-      {error && <Notice tone="error">{error}</Notice>}
-      {loading && rooms.length === 0 && <Spinner label="Loading rooms…" />}
-      {!loading && !error && rooms.length === 0 && (
+      {/* A refresh that fails leaves the list as it is. */}
+      {!rooms && (error ? <Notice tone="error">{error}</Notice> : <Spinner label="Loading rooms…" />)}
+      {rooms?.length === 0 && (
         <EmptyState icon="monitor" title="No rooms available">
           {me.value ? 'There is no room you can join right now.' : 'Log in to see the rooms you have access to.'}
         </EmptyState>
       )}
       <ul class={styles.rooms}>
-        {rooms.map((room) => {
+        {rooms?.map((room) => {
           const badge = access[room.access]
           return (
             <li class={`${styles.room} ${room.open ? '' : styles.closed}`} key={room.name}>

@@ -32,7 +32,7 @@ export function AdminPage() {
   const allowed = !!me.value?.admin
   const tab = tabs.includes(params.tab) ? params.tab : 'accounts'
   useEffect(() => {
-    if (!allowed) route('/')
+    if (!allowed) route('/', true)
   }, [allowed])
   if (!allowed) return null
   return (

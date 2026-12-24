@@ -2,6 +2,7 @@ import { Fragment } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { applyNameColors } from '../chat/nameColor'
 import { me, preferences, resolveTheme } from '../../app/state'
+import { avatarOf } from '../../room/people'
 import { ChatAvatar } from '../chat/ChatAvatar'
 import chat from '../chat/MessageGroup.module.css'
 import list from '../chat/MessageList.module.css'
@@ -18,10 +19,10 @@ export function ChatPreview({ nickname, color, avatarUrl, sized = false }: { nic
   useLayoutEffect(() => applyNameColors(preview.current), [nickname, color, user?.nickname, user?.nameColor, chatStyle, resolveTheme(theme)])
   const avatar = chatAvatars && chatStyle !== 'compact'
   const groups = [
-    { name: 'Mr.Cozy', color: '#7dd3fc', url: '/png/default_avatar_on_alpha.png', time: '8:57 PM', lines: ['Feeling cozy tonight?'] },
+    { name: 'Mr.Cozy', color: '#7dd3fc', url: avatarOf({ avatarUrl: '', anonymous: true }), time: '8:57 PM', lines: ['Feeling cozy tonight?'] },
     {
       name: nickname ?? user?.nickname ?? 'You', color: color ?? user?.nameColor ?? '#f90',
-      url: avatarUrl ?? (user ? user.avatarUrl || '/png/default_avatar.png' : undefined),
+      url: avatarUrl ?? (user ? avatarOf(user) : undefined),
       time: '8:58 PM', lines: ['This is how your messages look.', 'A second one right after it.'],
     },
   ]

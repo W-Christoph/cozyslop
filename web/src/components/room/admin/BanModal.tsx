@@ -1,5 +1,5 @@
 import { useId, useState } from 'preact/hooks'
-import { api } from '../../../api'
+import { api, errorText } from '../../../api'
 import type { User } from '../../../room/protocol'
 import { Button } from '../../Button'
 import { Modal } from '../../Modal'
@@ -37,7 +37,7 @@ export function BanModal({ user, onClose, onBanned }: {
       })
       onBanned()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }

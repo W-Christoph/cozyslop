@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { adminDiagnostics, DIAG_GROUPS, DIAG_PAGE, type DiagEntry, type DiagFilter, type DiagnosticsSource, type DiagSummary } from '../../api'
+import { adminDiagnostics, DIAG_GROUPS, DIAG_PAGE, errorText, type DiagEntry, type DiagFilter, type DiagnosticsSource, type DiagSummary } from '../../api'
 import { Button } from '../../components/Button'
 import { Modal } from '../../components/Modal'
 import { DiagEntryList } from '../../components/admin/DiagEntryList'
@@ -21,7 +21,6 @@ const RANGES = [[6, 'Last 6 hours'], [24, 'Last 24 hours'], [72, 'Last 3 days'],
 const USUAL = DIAG_GROUPS.map((g) => g.id).filter((id) => id !== 'helpers')
 const AROUND = 10 * 60_000
 const EXPORT_PAGE = 1000, EXPORT_MAX = 10_000 // log entries in an export
-const message = (e: unknown) => e instanceof Error ? e.message : 'Something went wrong.'
 
 type Shown = Omit<DiagFilter, 'since' | 'until'>
 
@@ -47,6 +46,7 @@ export function DiagnosticsTab({ source = adminDiagnostics }: { source?: Diagnos
     [clearing, setClearing] = useState(false),
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState('')
+  const query = useRef(0) // counts what the list was asked for: an answer to an earlier question is dropped
   const incidentsRef = useRef<HTMLDivElement>(null), logRef = useRef<HTMLDivElement>(null)
   const range = (): Pick<DiagFilter, 'since' | 'until'> =>
     around ? { since: around.from, until: around.to } : { since: Date.now() - hours * 3_600_000 }
@@ -58,7 +58,7 @@ export function DiagnosticsTab({ source = adminDiagnostics }: { source?: Diagnos
     void Promise.all([source.summary(hours), source.stalls(Date.now() - hours * 3_600_000)]).then(([s, st]) => {
       if (active) { setSummary(s); setStalls(st) }
     }).catch((e) => {
-      if (active) setError(message(e))
+      if (active) setError(errorText(e))
     }).finally(() => {
       if (active) setLoading(false)
     })
@@ -73,29 +73,32 @@ export function DiagnosticsTab({ source = adminDiagnostics }: { source?: Diagnos
   }, [shown.text])
 
   useEffect(() => {
-    let active = true
+    const at = ++query.current
     setEntriesLoading(true)
     setEntriesError('')
     void source.entries({ ...shown, text, ...range() }).then((list) => {
-      if (active) { setEntries(list); setMore(list.length === DIAG_PAGE) }
+      if (at === query.current) { setEntries(list); setMore(list.length === DIAG_PAGE) }
     }).catch((e) => {
-      if (active) setEntriesError(message(e))
+      if (at === query.current) setEntriesError(errorText(e))
     }).finally(() => {
-      if (active) setEntriesLoading(false)
+      if (at === query.current) setEntriesLoading(false)
     })
-    return () => { active = false }
+    return () => { query.current++ }
   }, [hours, refresh, shown.groups, shown.level, shown.room, text, around])
 
   async function older() {
+    const at = query.current
     setEntriesLoading(true)
+    setEntriesError('')
     try {
       const list = await source.entries({ ...shown, text, ...range() }, entries.at(-1)?.id)
+      if (at !== query.current) return
       setEntries((e) => [...e, ...list])
       setMore(list.length === DIAG_PAGE)
     } catch (e) {
-      setEntriesError(message(e))
+      if (at === query.current) setEntriesError(errorText(e))
     } finally {
-      setEntriesLoading(false)
+      if (at === query.current) setEntriesLoading(false)
     }
   }
 
@@ -115,30 +118,32 @@ export function DiagnosticsTab({ source = adminDiagnostics }: { source?: Diagnos
       const more = log.length >= EXPORT_MAX
       saveText(diagnosticsText({ summary, stalls, log: log.slice(0, EXPORT_MAX), filter, more }), `cozycast-diagnostics-${fileTime()}.txt`)
     } catch (e) {
-      setError(message(e))
+      setError(errorText(e))
     } finally {
       setExporting(false)
     }
   }
 
   const toLog = () => requestAnimationFrame(() => logRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  // What a number counted, or a time: whatever was searched for before would
+  // hide some of it.
+  function show(groups: string[], level: Shown['level'] = '') {
+    setText('')
+    setShown({ groups, level, text: '', room: '' })
+    toLog()
+  }
   function pick(tile: Tile) {
     if (tile === 'stalls') {
       incidentsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return
     }
     setAround(null)
-    setShown((s) => ({
-      ...s,
-      groups: tile === 'starts' ? ['starts'] : tile === 'requests' ? ['requests'] : tile === 'anilist' ? ['anilist'] : USUAL,
-      level: tile === 'errors' ? 'error' : '',
-    }))
-    toLog()
+    if (tile === 'errors') show(['log'], 'error')
+    else show([tile])
   }
   function showAround(time: number) {
     setAround({ from: time - AROUND, to: time + AROUND })
-    setShown((s) => ({ ...s, groups: DIAG_GROUPS.map((g) => g.id), level: '', room: '' }))
-    toLog()
+    show(DIAG_GROUPS.map((g) => g.id))
   }
 
   async function clear() {
@@ -149,7 +154,7 @@ export function DiagnosticsTab({ source = adminDiagnostics }: { source?: Diagnos
       setStatus('Everything was deleted. The server keeps recording from now on.')
       setRefresh((r) => r + 1)
     } catch (e) {
-      setError(message(e))
+      setError(errorText(e))
       setClearing(false)
     } finally {
       setBusy(false)

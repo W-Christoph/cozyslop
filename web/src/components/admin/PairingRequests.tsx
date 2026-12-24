@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { adminPairing, type AdminRoom, type PairingRequest } from '../../api'
+import { adminPairing, errorText, type AdminRoom, type PairingRequest } from '../../api'
 import { Modal } from '../Modal'
 import { Button } from '../Button'
 import { Field, Input, Select } from '../ui/Field'
@@ -32,16 +32,17 @@ export function PairingRequests({ rooms, onAccepted }: {
     const load = () => void adminPairing.list().then((list) => {
       if (active) { setRequests(list); setError('') }
     }).catch((e) => {
-      if (active) setError(e instanceof Error ? e.message : 'Something went wrong.')
+      if (active) setError(errorText(e))
     })
     load()
     const timer = window.setInterval(load, POLL_MS)
     return () => { active = false; window.clearInterval(timer) }
   }, [])
-  if (requests.length === 0 && !error) return null
+  if (requests.length === 0 && !error && !answer) return null
   const answered = (id: string) => setRequests((list) => list.filter((r) => r.id !== id))
-  return (
-    <Section title="Requests" description="Computers asking to run a room. Accept only if the code matches the one its owner sees.">
+  // The answer stays open without its request, to say that it is gone.
+  return <>
+    {(requests.length > 0 || error) && <Section title="Requests" description="Computers asking to run a room. Accept only if the code matches the one its owner sees.">
       {error && <Notice tone="error">{error}</Notice>}
       <ul class={styles.list}>
         {requests.map((request) => <li key={request.id} class={styles.request}>
@@ -56,20 +57,22 @@ export function PairingRequests({ rooms, onAccepted }: {
           </span>
         </li>)}
       </ul>
-      {answer && <PairingAnswer key={answer.request.id} {...answer} rooms={rooms} onClose={() => setAnswer(null)}
-        onDone={(room) => {
-          answered(answer.request.id)
-          setAnswer(null)
-          if (room) onAccepted(room)
-        }} />}
-    </Section>
-  )
+    </Section>}
+    {answer && <PairingAnswer key={answer.request.id} {...answer} rooms={rooms} gone={!requests.some((r) => r.id === answer.request.id)}
+      onClose={() => setAnswer(null)}
+      onDone={(room) => {
+        answered(answer.request.id)
+        setAnswer(null)
+        if (room) onAccepted(room)
+      }} />}
+  </>
 }
 
-export function PairingAnswer({ mode, request, rooms, onClose, onDone }: {
+export function PairingAnswer({ mode, request, rooms, gone = false, onClose, onDone }: {
   mode: 'accept' | 'reject'
   request: PairingRequest
   rooms: readonly AdminRoom[]
+  gone?: boolean // it is no longer waiting for an answer
   onClose: () => void
   onDone: (room: AdminRoom | null) => void
 }) {
@@ -81,7 +84,7 @@ export function PairingAnswer({ mode, request, rooms, onClose, onDone }: {
     [busy, setBusy] = useState(false)
   const close = () => { if (!busy) onClose() }
   async function save() {
-    if (busy) return
+    if (busy || gone) return
     setError('')
     if (mode === 'accept' && target === 'new') {
       const invalid = roomNameError(name)
@@ -96,14 +99,14 @@ export function PairingAnswer({ mode, request, rooms, onClose, onDone }: {
         onDone(await adminPairing.accept(request.id, target === 'new' ? { name } : { replace }))
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
       setBusy(false)
     }
   }
   return (
     <Modal title={mode === 'accept' ? 'Accept computer' : 'Reject computer'} onClose={close} footer={<>
       <Button disabled={busy} onClick={close}>Cancel</Button>
-      <Button variant={mode === 'accept' ? 'primary' : 'danger'} disabled={busy} onClick={save}>{mode === 'accept' ? 'Accept' : 'Reject'}</Button>
+      <Button variant={mode === 'accept' ? 'primary' : 'danger'} disabled={busy || gone} onClick={save}>{mode === 'accept' ? 'Accept' : 'Reject'}</Button>
     </>}>
       <div class={formStyles.form}>
         <p class={styles.bigCode}>{request.code}</p>
@@ -121,7 +124,9 @@ export function PairingAnswer({ mode, request, rooms, onClose, onDone }: {
             </Select>
           </Field>}
         </>}
-        {error && <Notice tone="error">{error}</Notice>}
+        {/* While the answer is on its way, the request goes because of it. */}
+        {gone && !busy ? <Notice tone="warning">This request is gone: it ran out, or someone else answered it. The computer can ask again.</Notice>
+          : error && <Notice tone="error">{error}</Notice>}
       </div>
     </Modal>
   )

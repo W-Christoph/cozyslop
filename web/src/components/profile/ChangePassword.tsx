@@ -1,34 +1,30 @@
 import { useState } from 'preact/hooks'
-import { api } from '../../api'
+import { api, errorText } from '../../api'
 import { Button } from '../Button'
 import { Field, Input } from '../ui/Field'
+import { NewPasswordFields, useNewPassword } from '../ui/NewPasswordFields'
 import { Notice } from '../ui/Notice'
 import formStyles from '../ui/Form.module.css'
 import styles from './ChangePassword.module.css'
 
 export function ChangePassword() {
-  const [current, setCurrent] = useState(''),
-    [password, setPassword] = useState(''),
-    [confirmation, setConfirmation] = useState('')
+  const [current, setCurrent] = useState('')
+  const fresh = useNewPassword()
   const [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false)
   async function save() {
-    setError('')
+    setError(fresh.error)
     setMessage('')
-    if (password !== confirmation) {
-      setError('Passwords do not match')
-      return
-    }
+    if (fresh.error) return
     setBusy(true)
     try {
-      await api.post('/api/me/password', { current, new: password })
+      await api.post('/api/me/password', { current, new: fresh.password })
       setCurrent('')
-      setPassword('')
-      setConfirmation('')
+      fresh.clear()
       setMessage('Password changed. Other devices have been logged out.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -52,27 +48,7 @@ export function ChangePassword() {
         />
       </Field>
       <div class={styles.pair}>
-        <Field label="New password" hint="At least 8 characters.">
-          <Input
-            required
-            type="password"
-            autoComplete="new-password"
-            minLength={8}
-            maxLength={72}
-            value={password}
-            onInput={(e) => setPassword(e.currentTarget.value)}
-          />
-        </Field>
-        <Field label="Confirm new password">
-          <Input
-            required
-            type="password"
-            autoComplete="new-password"
-            maxLength={72}
-            value={confirmation}
-            onInput={(e) => setConfirmation(e.currentTarget.value)}
-          />
-        </Field>
+        <NewPasswordFields value={fresh} />
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone="success">{message}</Notice>}

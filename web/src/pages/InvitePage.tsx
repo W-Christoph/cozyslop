@@ -1,104 +1,89 @@
 import { useEffect, useState } from 'preact/hooks'
 import { useLocation, useRoute } from 'preact-iso'
-import { api } from '../api'
+import { api, ApiError, errorText } from '../api'
 import { me, pendingInvite } from '../app/state'
 import { InfoScreen } from '../components/InfoScreen'
-import { Button, ButtonLink } from '../components/Button'
+import { Button } from '../components/Button'
 
+interface Invite {
+  room: string
+  temporary: boolean
+  used: boolean // by this account, which can still enter
+}
+
+// Opening the link uses nothing: joining does.
 export function InvitePage() {
   const {
     params: { code },
   } = useRoute()
   const { route } = useLocation()
   const user = me.value
-  const [state, setState] = useState({
-    message: 'Checking invite',
-    submessage: 'Please wait',
-    login: false,
-    room: '',
-  })
+  const [invite, setInvite] = useState<Invite | null>(null),
+    [unusable, setUnusable] = useState(''), // why
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false)
+  const url = `/api/invites/${encodeURIComponent(code)}`
   useEffect(() => {
     let active = true
-    setState({
-      message: 'Checking invite',
-      submessage: 'Please wait',
-      login: false,
-      room: '',
+    setInvite(null)
+    setUnusable('')
+    setError('')
+    const forget = () => { if (pendingInvite.get() === code) pendingInvite.clear() }
+    void api.get<Invite>(url).then((res) => {
+      if (!active) return
+      if (res.temporary) setUnusable('Invalid invite. This is a temporary access link.')
+      else setInvite(res)
+      // For the way back here from logging in or signing up.
+      if (!res.temporary && !user) pendingInvite.set(code)
+      else forget()
+    }).catch((e) => {
+      if (!active) return
+      setUnusable(errorText(e))
+      // Refused, not merely unanswered: later logins need not come here.
+      if (e instanceof ApiError && (e.status === 404 || e.status === 403)) forget()
     })
-    void (async () => {
-      try {
-        const invite = await api.get<{ room: string; temporary: boolean }>(
-          `/api/invites/${encodeURIComponent(code)}`,
-        )
-        if (!active) return
-        if (invite.temporary)
-          throw new Error('Invalid invite. This is a temporary access link.')
-        if (user) {
-          await api.post(`/api/invites/${encodeURIComponent(code)}/redeem`)
-          if (active) {
-            pendingInvite.clear()
-            setState({
-              message: "You're invited",
-              submessage: `You now have access to ${invite.room}.`,
-              login: false,
-              room: invite.room,
-            })
-          }
-        } else {
-          pendingInvite.set(code)
-          setState({
-            message: 'Not logged in',
-            submessage: 'Please log in to use an invite',
-            login: true,
-            room: '',
-          })
-        }
-      } catch (e) {
-        if (active)
-          setState({
-            message: 'Invite not usable',
-            submessage:
-              e instanceof Error ? e.message : 'Something went wrong.',
-            login: false,
-            room: '',
-          })
-      }
-    })()
     return () => {
       active = false
     }
   }, [code, user?.username])
-  const checking = state.message === 'Checking invite'
+  async function join(room: string, used: boolean) {
+    setBusy(true)
+    setError('')
+    try {
+      // Admins may enter anyway: the invite is left for someone who needs it.
+      if (!used && !user?.admin) await api.post(`${url}/redeem`)
+      route(`/room/${encodeURIComponent(room)}`, true)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const allRooms = (
+    <Button size="lg" onClick={() => route('/')}>
+      All rooms
+    </Button>
+  )
+  if (unusable) return <InfoScreen icon="alert" message="Invite not usable" submessage={unusable}>{allRooms}</InfoScreen>
+  if (!invite) return <InfoScreen busy message="Checking invite" submessage="Please wait" />
+  if (!user)
+    return (
+      <InfoScreen icon="ticket" message="Not logged in" submessage="Please log in to use an invite">
+        <Button variant="primary" size="lg" onClick={() => route('/login')}>
+          Log in
+        </Button>
+        <Button size="lg" onClick={() => route('/register')}>
+          Sign up
+        </Button>
+      </InfoScreen>
+    )
   return (
-    <InfoScreen
-      message={state.message}
-      submessage={state.submessage}
-      busy={checking}
-      icon={state.room ? 'check' : state.login ? 'ticket' : 'alert'}
-    >
-      {state.login ? (
-        <>
-          <Button variant="primary" size="lg" onClick={() => route('/login')}>
-            Log in
-          </Button>
-          <Button size="lg" onClick={() => route('/register')}>
-            Sign up
-          </Button>
-        </>
-      ) : (
-        <>
-          {state.room && (
-            <ButtonLink variant="primary" size="lg" href={`/room/${encodeURIComponent(state.room)}`}>
-              Join {state.room}
-            </ButtonLink>
-          )}
-          {!checking && (
-            <Button size="lg" onClick={() => route('/')}>
-              All rooms
-            </Button>
-          )}
-        </>
-      )}
+    <InfoScreen icon={invite.used ? 'check' : 'ticket'} message={invite.used ? 'You already used this invite' : "You're invited"}
+      submessage={error || (invite.used ? `You have access to ${invite.room}.` : `Join to get access to ${invite.room}.`)}>
+      <Button variant="primary" size="lg" disabled={busy} onClick={() => join(invite.room, invite.used)}>
+        Join {invite.room}
+      </Button>
+      {allRooms}
     </InfoScreen>
   )
 }

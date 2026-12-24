@@ -1,11 +1,10 @@
 import { useState } from 'preact/hooks'
-import { api, type PasswordResetLink } from '../../api'
+import { api, errorText, type PasswordResetLink } from '../../api'
 import { Modal } from '../Modal'
 import { Button } from '../Button'
-import { Field, Input } from '../ui/Field'
+import { CopyField } from '../ui/CopyField'
 import { Notice } from '../ui/Notice'
 import formStyles from '../ui/Form.module.css'
-import styles from './ResetLinkModal.module.css'
 
 export function ResetLinkModal({ username, onClose }: {
   username: string
@@ -13,31 +12,19 @@ export function ResetLinkModal({ username, onClose }: {
 }) {
   const [link, setLink] = useState(''),
     [error, setError] = useState(''),
-    [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false)
   async function generate() {
     setBusy(true)
     setError('')
-    setMessage('')
     try {
       const reset = await api.post<PasswordResetLink>(
         `/api/admin/users/${encodeURIComponent(username)}/password-reset`,
       )
       setLink(location.origin + reset.path)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
+      setError(errorText(e))
     } finally {
       setBusy(false)
-    }
-  }
-  async function copy() {
-    setError('')
-    setMessage('')
-    try {
-      await navigator.clipboard.writeText(link)
-      setMessage('Link copied.')
-    } catch {
-      setError('Could not copy the link. Select it and copy it manually.')
     }
   }
   return (
@@ -49,14 +36,8 @@ export function ResetLinkModal({ username, onClose }: {
     </>}>
       <div class={formStyles.form}>
         <Notice>The link is valid for 24 hours, works once, and replaces earlier links. Send it privately to {username}. Using it logs them out everywhere.</Notice>
-        {link && <Field label="Link">
-          <div class={styles.link}>
-            <Input class={styles.code} readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
-            <Button icon="copy" onClick={copy}>Copy</Button>
-          </div>
-        </Field>}
+        {link && <CopyField key={link} label="Link" value={link} />}
         {error && <Notice tone="error">{error}</Notice>}
-        {message && <Notice tone="success">{message}</Notice>}
       </div>
     </Modal>
   )

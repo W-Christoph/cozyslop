@@ -32,11 +32,17 @@ export function bytes(n: number) {
   return `${Number((n / 1_000_000).toFixed(1))} MB`
 }
 
+const two = (n: number, big: string, small: string) =>
+  `${Math.floor(n / 60)} ${big}${n % 60 ? ` ${n % 60} ${small}` : ''}`
+
 export function duration(ms: number) {
-  if (ms < 1000) return `${Math.round(ms)} ms`
-  if (ms < 60_000) return `${Number((ms / 1000).toFixed(ms < 10_000 ? 1 : 0))} s`
-  const m = Math.floor(ms / 60_000), s = Math.round((ms % 60_000) / 1000)
-  return s ? `${m} min ${s} s` : `${m} min`
+  if (Math.round(ms) < 1000) return `${Math.round(ms)} ms`
+  if (ms < 10_000) return `${Number((ms / 1000).toFixed(1))} s`
+  // Rounded first, so that nothing comes out as 60 of the smaller unit.
+  const s = Math.round(ms / 1000), m = Math.round(s / 60)
+  if (s < 60) return `${s} s`
+  if (s < 3600) return two(s, 'min', 's')
+  return two(m, 'h', 'min')
 }
 
 export const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`

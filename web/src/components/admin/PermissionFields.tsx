@@ -12,6 +12,7 @@ export function PermissionFields({
   creating,
   busy,
   until,
+  incomplete,
   onChange,
   onUntil,
 }: {
@@ -21,8 +22,9 @@ export function PermissionFields({
   creating: boolean
   busy: boolean
   until: string
+  incomplete: boolean
   onChange: (update: Partial<Permission>) => void
-  onUntil: (value: string) => void
+  onUntil: (value: string, incomplete: boolean) => void
 }) {
   const cell = (label: string, children: ComponentChildren) => creating
     ? <Field label={label}>{children}</Field>
@@ -41,8 +43,8 @@ export function PermissionFields({
   const ban = () => <div class={styles.ban}>
     {checkbox('banned')}
     {/* A date only counts with the ban: picking one turns the ban on. */}
-    <BanDate banned={draft.banned} until={until} busy={busy} name={name}
-      onUntil={(value) => { onUntil(value); if (value && !draft.banned) onChange({ banned: true }) }} />
+    <BanDate banned={draft.banned} until={until} incomplete={incomplete} busy={busy} name={name}
+      onUntil={(value, incomplete) => { onUntil(value, incomplete); if (value && !draft.banned) onChange({ banned: true }) }} />
   </div>
   return (
     <>

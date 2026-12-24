@@ -9,18 +9,18 @@ export class ApiError extends Error {
   }
 }
 
+// What to tell people when something failed.
+export const errorText = (e: unknown) => e instanceof Error ? e.message : 'Something went wrong.'
+
 let onUnauthorized: ((path: string) => void) | undefined
 
 export function setUnauthorizedHandler(handler: (path: string) => void) {
   onUnauthorized = handler
 }
 
-async function request<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  const init: RequestInit = { method, headers: {} }
+// Asks the server; anything but success is an ApiError.
+async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+  const init: RequestInit = { method, headers: {}, signal }
   if (body instanceof FormData) {
     init.body = body
   } else if (body !== undefined) {
@@ -35,22 +35,26 @@ async function request<T>(
   } catch {
     throw new ApiError(0, 'Could not reach the server.')
   }
-  if (res.status === 204) return undefined as T
-
+  if (res.ok || res.status === 204) return res
   const data = await res.json().catch(() => null)
-  if (!res.ok) {
-    if (res.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/legacy') onUnauthorized?.(path)
-    throw new ApiError(
-      res.status,
-      data?.error ?? `Request failed (${res.status}).`,
-    )
-  }
-  return data as T
+  if (res.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/legacy') onUnauthorized?.(path)
+  throw new ApiError(
+    res.status,
+    data?.error ?? `Request failed (${res.status}).`,
+  )
 }
+
+async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await send(method, path, body, signal)
+  if (res.status === 204) return undefined as T
+  return await res.json().catch(() => null) as T
+}
+
+const text = async (path: string) => (await send('GET', path)).text()
 
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
-  post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
+  post: <T>(path: string, body?: unknown, signal?: AbortSignal) => request<T>('POST', path, body, signal),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, body),
   del: <T>(path: string) => request<T>('DELETE', path),
@@ -403,19 +407,5 @@ export const adminDiagnostics = {
   clear: () => api.del<void>('/api/admin/diagnostics'),
 }
 export type DiagnosticsSource = typeof adminDiagnostics
-
-async function text(url: string) {
-  let res: Response
-  try {
-    res = await fetch(url)
-  } catch {
-    throw new ApiError(0, 'Could not reach the server.')
-  }
-  if (!res.ok) {
-    const data = await res.json().catch(() => null)
-    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status}).`)
-  }
-  return res.text()
-}
 
 export const dumpUrl = (name: string) => `/api/admin/diagnostics/dumps/${encodeURIComponent(name)}`

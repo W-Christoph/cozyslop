@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { errorText } from '../../api'
 import { Button } from '../Button'
 import { Modal } from '../Modal'
+import { copyText } from '../ui/CopyField'
 import { Notice } from '../ui/Notice'
 import { Spinner } from '../ui/Spinner'
 import { fileTime, saveText } from './diagFormat'
@@ -16,22 +18,20 @@ export function SnapshotModal({ load, onClose }: { load: () => Promise<string>; 
   useEffect(() => {
     let active = true
     void load().then((t) => { if (active) setText(t) })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Something went wrong.') })
+      .catch((e) => { if (active) setError(errorText(e)) })
     return () => { active = false }
   }, [])
 
   async function copy() {
-    try {
-      await navigator.clipboard.writeText(text)
+    if (await copyText(text)) {
       setCopied('yes')
-    } catch {
-      // Without HTTPS the browser has no clipboard for pages: select it.
-      const range = document.createRange()
-      range.selectNodeContents(box.current!)
-      getSelection()?.removeAllRanges()
-      getSelection()?.addRange(range)
-      setCopied('select')
+      return
     }
+    const range = document.createRange()
+    range.selectNodeContents(box.current!)
+    getSelection()?.removeAllRanges()
+    getSelection()?.addRange(range)
+    setCopied('select')
   }
 
   return (

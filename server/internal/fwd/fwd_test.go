@@ -92,6 +92,48 @@ func TestUDPFlowsPerSender(t *testing.T) {
 	}
 }
 
+// bufferConn notes the read buffer asked for.
+type bufferConn struct {
+	*net.UDPConn
+	size *atomic.Int64
+}
+
+func (c bufferConn) SetReadBuffer(bytes int) error {
+	c.size.Store(int64(bytes))
+	return c.UDPConn.SetReadBuffer(bytes)
+}
+
+// A keyframe comes from the room in one burst; Linux's default buffer drops
+// the end of a big one.
+func TestUDPHoldsAKeyframe(t *testing.T) {
+	target := udpEcho(t)
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var size atomic.Int64
+	go fwd.UDP(ctx, pc, func(ctx context.Context) (net.Conn, error) {
+		c, err := (&net.Dialer{}).DialContext(ctx, "udp", target)
+		if err != nil {
+			return nil, err
+		}
+		return bufferConn{c.(*net.UDPConn), &size}, nil
+	}, time.Minute)
+	c, err := net.Dial("udp", pc.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	roundTrip(t, c, "viewer", "echo:viewer")
+	// 500 packets, the biggest keyframe at 8 Mbit/s, at some 2300 bytes each
+	// as Linux counts them; it doubles what is asked for.
+	if got := 2 * size.Load(); got < 500*2300 {
+		t.Fatalf("room for %d bytes", got)
+	}
+}
+
 // Junk from many ports gets no answer from the room: it must not keep the
 // next viewer out.
 func TestUDPJunkDoesNotKeepViewersOut(t *testing.T) {

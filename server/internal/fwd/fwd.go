@@ -63,6 +63,13 @@ const MaxFlows = 1024
 // little junk from many ports would keep every flow taken.
 const unanswered = 2 * time.Second
 
+// readBuffer is how much may wait to be read from the other end of a flow.
+// neko sends a keyframe all at once, some 120 packets at 8 Mbit/s, and Linux
+// holds about 90 unless told otherwise. It drops the rest, and what is not
+// sent again in time smears the picture until the next keyframe. Linux gives
+// no more than net.core.rmem_max allows, which ./cozycast.sh start raises.
+const readBuffer = 2 << 20
+
 // UDP forwards datagrams arriving on pc: each sender gets its own flow from
 // dial, and what comes back on it goes to that sender. Media is UDP, and
 // WebRTC keeps its flows busy (keepalives at least every few seconds); a
@@ -101,6 +108,9 @@ func UDP(ctx context.Context, pc net.PacketConn, dial Dial, idle time.Duration) 
 			conn, err := dial(dialCtx)
 			cancel()
 			if err == nil {
+				if c, ok := conn.(interface{ SetReadBuffer(int) error }); ok {
+					c.SetReadBuffer(readBuffer) // without it: as before
+				}
 				f = &flow{conn: conn}
 				flows[key] = f
 				go func() {

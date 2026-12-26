@@ -12,6 +12,9 @@
 #    default stream is COZYCAST_STREAM_BITRATE, COZYCAST_STREAM_SCALE and
 #    COZYCAST_X264_PRESET. Or set NEKO_CAPTURE_VIDEO_PIPELINES yourself to
 #    skip this.
+#    Up to 4 frames wait for the encoder in a queue of ours: since 3.2 neko
+#    keeps only one and drops the others, so on a busy machine every short
+#    hold-up of the encoder cost frames.
 # 2. The room's neko admin token: supplied as COZYCAST_NEKO_TOKEN (directly,
 #    or in COZYCAST_ENV_FILE written by the agent of a paired room), or
 #    derived from COZYCAST_NEKO_SECRET and the room's name (COZYCAST_ROOM),
@@ -54,7 +57,7 @@ stream_pipelines() {
                 id="b$b-s$s-$p"
                 [ -n "$first" ] || first=$id
                 [ "$id" != "$preferred" ] || found=1
-                json="$json${json:+, }\"$id\": {\"fps\": \"fps\", $size\"gst_prefix\": \"! video/x-raw,format=I420\", \
+                json="$json${json:+, }\"$id\": {\"fps\": \"fps\", $size\"gst_prefix\": \"! queue max-size-buffers=4 max-size-time=0 max-size-bytes=0 ! video/x-raw,format=I420\", \
 \"gst_encoder\": \"x264enc\", \"gst_params\": {\"threads\": 2, \"bitrate\": $b, \"key-int-max\": \"fps * 2\", \
 \"byte-stream\": true, \"tune\": \"zerolatency\", \"speed-preset\": \"$p\"}, \
 \"gst_suffix\": \"! video/x-h264,stream-format=byte-stream,profile=constrained-baseline\"}"

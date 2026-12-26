@@ -496,6 +496,14 @@ disk, or use `npm run dev` (Vite proxies `/api` and `/neko` to
 - neko's on-demand keyframe for new viewers did not take effect with x264, so
   the encoder emits a keyframe every 2 s; with a 10 s interval new viewers
   waited ~9 s for a picture.
+- neko does not send a new keyframe when a browser asks for one either: a
+  keyframe with a part lost for good smears the picture for up to 2 s. It
+  sends each as one burst of packets, which whatever forwards them must have
+  room for (`readBuffer` in `server/internal/fwd`; `./cozycast.sh start` raises
+  `net.core.rmem_max` where it is below 2 MB).
+- Since 3.2 neko lets one frame wait for the encoder and drops the others. The
+  pipelines in `worker/entrypoint.sh` add a queue of 4 frames: 1080p at
+  8 Mbit/s on 2 cores went from 28 to 30 fps with it.
 - X11 keysyms for capital letters only type uppercase when Shift is also
   held. Real keyboards are fine; text from mobile keyboards should go through
   neko's paste path.

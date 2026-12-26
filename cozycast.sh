@@ -219,6 +219,23 @@ room_gateway() {
   fi
 }
 
+# The most a program may have waiting on a socket. The server and the agent
+# forward the rooms' video and need room for a whole keyframe, which arrives
+# at once (server/internal/fwd). Newer kernels allow it from the start. A
+# setting of the machine: needs root, and is not worth asking a password for.
+media_buffer() {
+  local need=2097152 param=/proc/sys/net/core/rmem_max conf=/etc/sysctl.d/90-cozycast.conf asroot=()
+  [ -r $param ] && [ "$(cat $param)" -lt $need ] || return 0
+  [ "$(id -u)" = 0 ] || asroot=(sudo -n)
+  if echo "net.core.rmem_max = $need" | "${asroot[@]}" tee $conf >/dev/null 2>&1 &&
+    "${asroot[@]}" sysctl -q -p $conf 2>/dev/null; then
+    echo "Raised net.core.rmem_max for the rooms' video, also after a reboot ($conf)."
+  else
+    echo "The picture may smear at high bitrates: this machine's network buffers are small. Run as root, once:"
+    echo "  echo net.core.rmem_max=$need > $conf && sysctl -p $conf"
+  fi
+}
+
 # Until December 2026 the room had its media port itself; now the server
 # does, and cannot start while a room from then holds it. Compose replaces
 # such a room, but not one that runs on demand. Its files are in a volume.
@@ -364,6 +381,7 @@ setup() {
 start() {
   find_role
   room_gateway
+  media_buffer
   if [ "$ROLE" = node ]; then
     get_images node
     node up -d
@@ -478,6 +496,7 @@ connect() {
   fi
   set_env .env.node COZYCAST_HUB "$1"
   room_gateway
+  media_buffer
   get_images node
   case "$1" in
     [Hh][Tt][Tt][Pp]://*)

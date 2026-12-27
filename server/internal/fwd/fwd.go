@@ -65,8 +65,8 @@ const unanswered = 2 * time.Second
 
 // readBuffer is how much may wait to be read from the other end of a flow.
 // neko sends a keyframe all at once, some 120 packets at 8 Mbit/s, and Linux
-// holds about 90 unless told otherwise. It drops the rest, and what is not
-// sent again in time smears the picture until the next keyframe. Linux gives
+// holds about 90 unless told otherwise. It drops the rest, which then has to
+// be sent again in time for the picture to stay whole. Linux gives
 // no more than net.core.rmem_max allows, which ./cozycast.sh start raises.
 const readBuffer = 2 << 20
 

@@ -15,6 +15,19 @@
 #    Up to 4 frames wait for the encoder in a queue of ours: since 3.2 neko
 #    keeps only one and drops the others, so on a busy machine every short
 #    hold-up of the encoder cost frames.
+#    The encoder is set up for pages that are scrolled, which x264's own
+#    settings smear: a fast scroll moves the picture by 100 to 300 pixels per
+#    frame, and x264 looks 16 pixels far, so it draws the whole page anew
+#    every time and runs out of bits. Hence:
+#    - pass=qual, quantizer: a fixed quality, and the bitrate only as the most
+#      it may use. A fixed bitrate spends what a still page saved on a first
+#      frame far better than needed, and the next ones go without.
+#    - scenecut=0: no extra keyframe in the middle of a scroll, which x264
+#      takes for a new scene.
+#    - veryfast only: me=umh, merange, to look far enough to find the page
+#      where it went. subme=1 and partitions=i4x4 (no blocks split for the
+#      search) pay for it: without them a film takes three times the CPU. The
+#      faster presets are there to save CPU, so they go without.
 # 2. The room's neko admin token: supplied as COZYCAST_NEKO_TOKEN (directly,
 #    or in COZYCAST_ENV_FILE written by the agent of a paired room), or
 #    derived from COZYCAST_NEKO_SECRET and the room's name (COZYCAST_ROOM),
@@ -47,6 +60,10 @@ stream_pipelines() {
 
     ids="" json="" first="" found=""
     for b in $bitrates; do
+        # With bits to spare a film gets more of them (lower is better), and
+        # a page not found again costs less than looking further for it.
+        quality=23 range=192
+        [ "$b" -le 4000 ] || { quality=20; range=128; }
         for s in $scales; do
             size=""
             if [ "$s" != 100 ]; then
@@ -55,10 +72,13 @@ stream_pipelines() {
             fi
             for p in $presets; do
                 id="b$b-s$s-$p"
+                x264="scenecut=0"
+                [ "$p" != veryfast ] || x264="$x264:me=umh:merange=$range:subme=1:partitions=i4x4"
                 [ -n "$first" ] || first=$id
                 [ "$id" != "$preferred" ] || found=1
                 json="$json${json:+, }\"$id\": {\"fps\": \"fps\", $size\"gst_prefix\": \"! queue max-size-buffers=4 max-size-time=0 max-size-bytes=0 ! video/x-raw,format=I420\", \
-\"gst_encoder\": \"x264enc\", \"gst_params\": {\"threads\": 2, \"bitrate\": $b, \"key-int-max\": \"fps * 2\", \
+\"gst_encoder\": \"x264enc\", \"gst_params\": {\"threads\": 2, \"bitrate\": $b, \"pass\": \"qual\", \"quantizer\": $quality, \
+\"option-string\": \"\\\"$x264\\\"\", \"key-int-max\": \"fps * 2\", \
 \"byte-stream\": true, \"tune\": \"zerolatency\", \"speed-preset\": \"$p\"}, \
 \"gst_suffix\": \"! video/x-h264,stream-format=byte-stream,profile=constrained-baseline\"}"
                 ids="$ids${ids:+ }$id"

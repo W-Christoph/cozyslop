@@ -343,9 +343,9 @@ seconds without reconnecting:
 | Setting | Effect |
 |---|---|
 | Resolution, frame rate | Size of the room's desktop. |
-| Bitrate | Picture quality and bandwidth per viewer. |
+| Bitrate | The most bandwidth a viewer needs, and with it the picture quality. A still page takes far less. |
 | Stream size | Encode at 75/67/50% of the desktop size: less CPU and bandwidth, softer picture. |
-| Encoder | x264 speed preset. Faster presets save CPU but look blockier at the same bitrate. |
+| Encoder | x264 speed preset. Faster presets save CPU but look blockier at the same bitrate, and smear pages that are scrolled fast (below 6 Mbit/s). |
 
 Everyone in a room watches the same stream, so a room is encoded once no
 matter how many people watch. The choices offered come from the room
@@ -496,11 +496,18 @@ disk, or use `npm run dev` (Vite proxies `/api` and `/neko` to
 - neko's on-demand keyframe for new viewers did not take effect with x264, so
   the encoder emits a keyframe every 2 s; with a 10 s interval new viewers
   waited ~9 s for a picture.
-- neko does not send a new keyframe when a browser asks for one either: a
-  keyframe with a part lost for good smears the picture for up to 2 s. It
+- neko does not send a new keyframe when a browser asks for one either, so a
+  keyframe with a part lost for good would spoil the picture for up to 2 s. It
   sends each as one burst of packets, which whatever forwards them must have
   room for (`readBuffer` in `server/internal/fwd`; `./cozycast.sh start` raises
   `net.core.rmem_max` where it is below 2 MB).
+- x264 smears a page that is scrolled fast unless told where to look: text is
+  drawn over the old text for as long as the scroll lasts. No packet or frame
+  is lost then, so the viewer's statistics look clean. The settings against it
+  are explained in `worker/entrypoint.sh`. Measured with a page of comments at
+  720p and 2.5 Mbit/s: 18% of the picture's blocks wrong during a scroll
+  before, 0% with them, at the same CPU load for a film. At 1 to 1.5 Mbit/s it
+  still smears, about half as much.
 - Since 3.2 neko lets one frame wait for the encoder and drops the others. The
   pipelines in `worker/entrypoint.sh` add a queue of 4 frames: 1080p at
   8 Mbit/s on 2 cores went from 28 to 30 fps with it.

@@ -107,6 +107,12 @@ type Room struct {
 	memoryURL string
 	memory    memoryGauge
 
+	// vpnSent is what the tabs were last told of the room's VPN (vpn.go);
+	// proxied is set before run.
+	proxied   bool
+	vpnSent   *RoomVPN
+	vpnSwitch *ratelimit.Limiter // the room's: each switch ends all its connections
+
 	playURL, playToken string // the desktop's helper that plays files; set before run
 	openURL            string // the same helper, to open a page in Firefox
 
@@ -204,6 +210,7 @@ func newRoom(h *Hub, name string, nc *neko.Client) *Room {
 		inboundIP:    ratelimit.New(160, 50*time.Millisecond),
 		chatIP:       ratelimit.New(20, 250*time.Millisecond),
 		showLimit:    ratelimit.New(5, 3*time.Second),
+		vpnSwitch:    ratelimit.New(5, 3*time.Second),
 		settings:     store.RoomSettings{Name: name, Access: "public"},
 		members:      make(map[string]*member),
 		clients:      make(map[string]*Client),
@@ -725,6 +732,7 @@ func (r *Room) Join(ctx context.Context, req JoinRequest) (_ *Client, err error)
 		Playing:     r.watch.playingFor(m),
 		Watch:       r.proposal.viewFor(m),
 		Mine:        r.watch.mineFor(m),
+		VPN:         r.vpnLocked(),
 	})
 	var resync []*Client
 	if isNew {

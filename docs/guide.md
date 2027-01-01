@@ -230,6 +230,37 @@ network, a cloud provider's metadata address and other rooms are out of reach.
   as it was, open to its network. The second room in `compose.yaml` shows what
   to change.
 
+## VPN
+
+A room can browse through a VPN instead of the server's own address, and be
+switched between countries. It works with any service that offers WireGuard
+configs, such as Mullvad or Proton, and needs nothing installed: no root, no
+container, no change to `.env`.
+
+1. Download one config per country from the VPN service, for the platform
+   Linux. Mullvad: **WireGuard configuration** on the account page; "All"
+   makes a ZIP of every server. Proton: **Downloads → WireGuard
+   configuration**.
+2. Drop the files, or the ZIP, on **Admin → VPN**. Each is tested, which also
+   finds its country.
+3. In the room, whoever may use the remote clicks the shield in the toolbar
+   and picks a country or **No VPN**. It applies to everyone in the room and is
+   kept until someone changes it.
+
+- Switching ends what is loading or playing in the room. Reload the page if a
+  video stops. Websites may ask you to log in again from another country.
+- If the VPN stops answering, the room has no internet until it is back or
+  someone switches. It never falls back to the server's address by itself.
+- Viewers' video does not go through the VPN, nor does anything else of the
+  server's.
+- A config is one connection at the VPN service, whichever rooms share it. Do
+  not use the same one on your own computer as well: the two would cut each
+  other off.
+- The configs are kept in `data/cozycast.db` with their private keys, and so
+  are in an export. The website never shows them again.
+- Rooms that go online by themselves (added by their address, or open to their
+  network) have no shield: a VPN chosen here would not be used.
+
 ## A room on someone else's computer
 
 Someone can lend a computer to run a room while the server stays the only

@@ -235,6 +235,8 @@ also on the computer's normal network to reach the hub.
   looked up there too.
 - With the tunnel down there is no way out at all: the room never falls
   back to the home connection.
+- Switched to a VPN ([guide](guide.md#vpn)), the hub's proxy opens it from
+  there instead: room, tunnel, hub, VPN, website.
 - What does not work: programs that ignore proxies, and anything but TCP
   (WebRTC calls inside the room's browser, for instance).
 

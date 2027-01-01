@@ -104,6 +104,20 @@ export interface WatchProposal {
   viewers: WatchViewer[]
 }
 
+// The VPN the room's browsing goes through, and the ones it can be switched
+// to (server/internal/hub/vpn.go).
+export interface RoomVpn {
+  id: number // 0 = none
+  state: 'connecting' | 'up' | 'down' | '' // '' without one
+  choices: VpnChoice[]
+}
+
+export interface VpnChoice {
+  id: number
+  name: string
+  country: string // like "SE"; "" if unknown
+}
+
 export type ServerMessage =
   | {
       type: 'welcome'
@@ -120,6 +134,7 @@ export type ServerMessage =
       playing?: WatchPlaying | null
       watch?: WatchProposal | null
       watchMine?: WatchMine | null
+      vpn?: RoomVpn | null // null: there is none to switch to
     }
   | { type: 'neko'; token: string; path: string }
   | { type: 'neko_unavailable'; message: string }
@@ -142,6 +157,8 @@ export type ServerMessage =
   // A small still of the desktop, answering preview; image "" when there is none.
   | { type: 'preview'; image: string; time?: number }
   | { type: 'restarting'; by: string }
+  | { type: 'vpn'; vpn: RoomVpn | null }
+  | { type: 'vpn_switched'; by: string; name: string } // by someone else; name "": no VPN
   | { type: 'file_result'; action: 'delete' | 'play'; name: string; error: string } // error "" if it worked
   | { type: 'kicked'; reason: KickReason; bannedUntil?: number | null }
   | { type: 'error'; message: string; ref?: number } // ref: of the message that failed, if it had one
@@ -158,6 +175,7 @@ export type ClientMessage =
   | { type: 'whisper'; to: string; body: string }
   | { type: 'remote_reset' }
   | { type: 'restart'; ref: number }
+  | { type: 'vpn'; id: number; ref: number } // switch the room to it; 0 = none
   | { type: 'neko_token' }
   | { type: 'preview' } // a still of the desktop, for the chat view while paused
   | { type: 'file_delete' | 'file_play'; name: string; ref: number } // a file in the desktop's Downloads

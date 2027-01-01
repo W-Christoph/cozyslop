@@ -1,0 +1,20 @@
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-sidebar);
+  color: var(--text-muted);
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.over { border-color: var(--accent); background: var(--accent-soft); }
+.dropText { flex: 1; min-width: 160px; color: var(--text); overflow-wrap: anywhere; }
+.name { overflow-wrap: anywhere; }
+.note { font-size: var(--text-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.good { color: var(--success-text); }
+.bad { color: var(--danger-text); }
+.use { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-1); }

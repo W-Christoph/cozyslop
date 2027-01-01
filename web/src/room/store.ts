@@ -9,8 +9,9 @@ import { NekoClient, type DesktopFile, type NekoStatus } from '../neko/client'
 import { Emitter } from '../neko/emitter'
 import { StreamNetwork } from './network'
 import { avatarOf, matchedPingNames } from './people'
-import type { ChatMessage, KickReason, Rights, RoomSettings, ServerMessage, User, WatchMark, WatchMine, WatchPlaying, WatchProposal } from './protocol'
+import type { ChatMessage, KickReason, Rights, RoomSettings, RoomVpn, ServerMessage, User, WatchMark, WatchMine, WatchPlaying, WatchProposal } from './protocol'
 import { RoomSocket } from './socket'
+import { vpnLabel } from './vpn'
 
 // Reconnecting the stream backs off from 1.5 s to 30 s; after a few failed
 // attempts in a row the user is told instead of seeing endless "connecting".
@@ -110,6 +111,10 @@ export class RoomStore extends Emitter<RoomEvents> {
   readonly restartAvailable = signal(false)
   readonly restarting = signal<string | null>(null) // nickname
   readonly restartError = signal('')
+  // The VPN the room's browsing goes through; null: there is none to pick.
+  readonly vpn = signal<RoomVpn | null>(null)
+  readonly vpnPending = signal<number | null>(null) // the one switched to here, until the server has
+  readonly vpnError = signal('')
 
   // remote, as neko sees this tab
   readonly isHost = signal(false)
@@ -184,6 +189,7 @@ export class RoomStore extends Emitter<RoomEvents> {
         window.clearTimeout(this.nekoRetry)
         this.failFileActions()
         this.refusals.clear()
+        this.vpnPending.value = null
         this.failEdit('The connection was lost before this was saved.')
         // The server drops our neko member with the socket; a new token
         // comes after reconnecting.
@@ -517,6 +523,27 @@ export class RoomStore extends Emitter<RoomEvents> {
     this.socket.send({ type: 'restart', ref })
   }
 
+  // Switch the room's browsing to a VPN, or to none (0), for everyone.
+  switchVpn(id: number) {
+    this.vpnError.value = ''
+    if (this.server.value !== 'connected') { this.vpnError.value = 'Not connected to the room.'; return }
+    if (id === this.vpn.value?.id) return
+    this.vpnPending.value = id
+    const ref = ++this.lastRef
+    this.refusals.set(ref, (reason) => { this.vpnPending.value = null; this.vpnError.value = reason })
+    this.socket.send({ type: 'vpn', id, ref })
+  }
+
+  private setVpn(vpn: RoomVpn | null) {
+    const was = this.vpn.value
+    this.vpn.value = vpn
+    if (vpn?.id === this.vpnPending.value) this.vpnPending.value = null
+    // Nothing on the desktop says why pages stop loading.
+    if (vpn?.state === 'down' && was && (was.state !== 'down' || was.id !== vpn.id) && this.rights.value.remote) {
+      this.notify('The VPN does not answer, so websites do not load. Pick another one.')
+    }
+  }
+
   private resetDesktopUploadLater() {
     window.clearTimeout(this.uploadReset)
     this.uploadReset = window.setTimeout(() => {
@@ -620,6 +647,7 @@ export class RoomStore extends Emitter<RoomEvents> {
           this.watchMine.value = msg.watchMine ?? null
           this.watchProposal.value = msg.watch ?? null
           this.restartAvailable.value = msg.restart
+          this.setVpn(msg.vpn ?? null)
           this.desktopOffline.value = msg.desktop === 'offline'
           this.error.value = null
         })
@@ -737,6 +765,14 @@ export class RoomStore extends Emitter<RoomEvents> {
       case 'restarting':
         this.restarting.value = msg.by
         break
+      case 'vpn':
+        this.setVpn(msg.vpn)
+        break
+      case 'vpn_switched': {
+        const choice = this.vpn.value?.choices.find((c) => c.name === msg.name)
+        this.notify(msg.name ? `${msg.by} switched the VPN to ${choice ? vpnLabel(choice).label : msg.name}.` : `${msg.by} turned the VPN off.`)
+        break
+      }
       case 'file_result': {
         const at = this.fileActions.findIndex((a) => a.action === msg.action && a.name === msg.name)
         if (at < 0) break

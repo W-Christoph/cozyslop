@@ -33,6 +33,7 @@ import (
 	"cozycast/internal/store"
 	"cozycast/internal/transfer"
 	"cozycast/internal/tunnel"
+	"cozycast/internal/vpn"
 	"cozycast/webui"
 
 	"golang.org/x/crypto/acme/autocert"
@@ -269,9 +270,15 @@ func run(args []string, out io.Writer) (err error) {
 		return err
 	}
 	h.SetWatchlog(settings.Watchlog)
+	vpns, err := vpn.NewManager(ctx, db)
+	if err != nil {
+		return fmt.Errorf("load VPNs: %w", err)
+	}
+	h.VPNs = vpns
 	if err := h.Start(ctx); err != nil {
 		return err
 	}
+	go vpns.Run(ctx)
 
 	var web fs.FS = webui.FS()
 	if cfg.WebDir != "" {
@@ -295,6 +302,7 @@ func run(args []string, out io.Writer) (err error) {
 		AniList:     h.AniList,
 		Watchlog:    watchlog,
 		Diagnostics: diagnostics,
+		VPNs:        vpns,
 	})
 	handler := api.Handler()
 
@@ -329,6 +337,7 @@ func run(args []string, out io.Writer) (err error) {
 	egressProxy := egress.New()
 	egressProxy.Log = slog.Default()
 	egressProxy.Own = cfg.PublicIP.Unmap()
+	egressProxy.Exit = newExits(h, vpns).of
 	if cfg.RoomProxy != "" {
 		srv := newServer(cfg.RoomProxy, egressProxy)
 		proxies = append(proxies, srv)
@@ -513,7 +522,11 @@ func roomBuilder(cfg config.Config, tun *tunnel.Tunnel) httpapi.RoomBuilder {
 			dial = tun.DialContext
 			screen = ""
 		}
-		return hub.BuildRoomConfig(name, nekoURL, token, screen, dial)
+		rc, err := hub.BuildRoomConfig(name, nekoURL, token, screen, dial)
+		if err == nil {
+			rc.Proxied = proxied(cfg, tun, nekoURL, rc.Neko.BaseURL().Hostname())
+		}
+		return rc, err
 	}
 }
 

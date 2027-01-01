@@ -27,6 +27,7 @@ import (
 	"cozycast/internal/rights"
 	"cozycast/internal/store"
 	"cozycast/internal/tunnel"
+	"cozycast/internal/vpn"
 )
 
 type RoomBuilder func(name, nekoURL, token string) (hub.RoomConfig, error)
@@ -58,6 +59,8 @@ type Deps struct {
 	Watchlog *store.Watchlog
 	// Diagnostics is what is kept for troubleshooting; nil = nothing is.
 	Diagnostics *diag.Store
+	// VPNs are what rooms' browsing can go through; nil = nothing.
+	VPNs *vpn.Manager
 }
 
 type Server struct {
@@ -68,6 +71,7 @@ type Server struct {
 	anilist        *anilist.Client
 	watchlog       *store.Watchlog
 	diagnostics    *diag.Store
+	vpns           *vpn.Manager
 	publicIP       netip.Addr
 	mediaPorts     [2]int
 	pairing        *pairing.Manager // nil when the tunnel is off
@@ -124,6 +128,7 @@ func New(d Deps) *Server {
 		anilist:        d.AniList,
 		watchlog:       d.Watchlog,
 		diagnostics:    d.Diagnostics,
+		vpns:           d.VPNs,
 		searchLimit:    ratelimit.New(10, 2*time.Second),
 		publicIP:       d.PublicIP,
 		mediaPorts:     d.MediaPorts,
@@ -196,6 +201,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/admin/bans/{id}", s.adminDeleteBan)
 
 	mux.HandleFunc("PUT /api/admin/settings", s.adminSaveSettings)
+
+	mux.HandleFunc("GET /api/admin/vpns", s.adminListVPNs)
+	mux.HandleFunc("POST /api/admin/vpns", s.adminAddVPN)
+	mux.HandleFunc("POST /api/admin/vpns/zip", s.adminReadVPNZip)
+	mux.HandleFunc("PATCH /api/admin/vpns/{id}", s.adminRenameVPN)
+	mux.HandleFunc("DELETE /api/admin/vpns/{id}", s.adminDeleteVPN)
+	mux.HandleFunc("POST /api/admin/vpns/{id}/test", s.adminTestVPN)
 
 	mux.HandleFunc("GET /api/admin/diagnostics", s.adminDiagnostics)
 	mux.HandleFunc("DELETE /api/admin/diagnostics", s.adminClearDiagnostics)

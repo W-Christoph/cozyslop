@@ -1,0 +1,14 @@
+.about { margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--text-muted); }
+.filter { margin-bottom: var(--space-3); }
+.list { max-height: 50vh; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.row { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-2) var(--space-3); cursor: pointer; }
+.row + .row { border-top: 1px solid var(--border); }
+.row:hover { background: var(--bg-hover); }
+.row input { position: absolute; opacity: 0; pointer-events: none; }
+.row:has(input:disabled) { cursor: progress; }
+.chosen { background: var(--accent-soft); }
+.dot { flex-shrink: 0; width: 18px; height: 18px; border: 2px solid var(--border-control); border-radius: 50%; }
+.chosen .dot { border-color: var(--accent-text); background: radial-gradient(var(--accent-text) 0 4.5px, transparent 5.5px); }
+.name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.note { display: block; font-size: var(--text-xs); color: var(--text-muted); }
+.none { margin: 0; padding: var(--space-3); color: var(--text-muted); }

@@ -49,6 +49,7 @@ export function MoreMenu({ always = false, watchlog, onPersonalSettings, onWindo
     { icon: 'settings', label: 'Personal settings', action: onPersonalSettings },
     ...(store.rights.value.upload ? [{ icon: 'folder', label: 'Files of the desktop', action: () => onWindow('files') }] : []),
     ...(watchlog ? [{ icon: 'watchlog', label: 'Watchlog', action: () => onWindow('watchlog') }] : []),
+    ...(store.rights.value.remote && store.vpn.value ? [{ icon: 'vpn', label: 'VPN', action: () => onWindow('vpn') }] : []),
     ...(store.rights.value.admin ? [{ icon: 'room-settings', label: 'Room settings', action: () => onWindow('settings') }] : []),
     { icon: 'home', label: 'Home', href: '/' },
   ]

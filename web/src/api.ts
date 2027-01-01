@@ -21,7 +21,7 @@ export function setUnauthorizedHandler(handler: (path: string) => void) {
 // Asks the server; anything but success is an ApiError.
 async function send(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
   const init: RequestInit = { method, headers: {}, signal }
-  if (body instanceof FormData) {
+  if (body instanceof FormData || body instanceof Blob) {
     init.body = body
   } else if (body !== undefined) {
     init.body = JSON.stringify(body)
@@ -233,6 +233,33 @@ export const adminPairing = {
   accept: (id: string, target: { name: string } | { replace: string }) =>
     api.post<AdminRoom>(`/api/admin/pairing/${encodeURIComponent(id)}/accept`, target),
   reject: (id: string) => api.del<void>(`/api/admin/pairing/${encodeURIComponent(id)}`),
+}
+
+// A VPN rooms can be switched to. Its config, with the key, is not given out.
+export interface AdminVpn {
+  id: number
+  name: string
+  server: string // host:port
+  country: string // where its last test came out, like "SE"; "" if unknown
+  state: 'connecting' | 'up' | 'down' | '' // '' while no room uses it
+  rooms: string[] // switched to it
+}
+
+export interface VpnFile {
+  name: string
+  config: string
+}
+
+export const adminVpns = {
+  // rooms: the ones that can be switched to a VPN.
+  list: () => api.get<{ vpns: AdminVpn[]; rooms: string[] }>('/api/admin/vpns'),
+  add: (file: VpnFile) => api.post<AdminVpn>('/api/admin/vpns', file),
+  rename: (id: number, name: string) => api.patch<AdminVpn>(`/api/admin/vpns/${id}`, { name }),
+  remove: (id: number) => api.del<void>(`/api/admin/vpns/${id}`),
+  // Which address and country websites see through it.
+  test: (id: number) => api.post<{ address: string; country: string }>(`/api/admin/vpns/${id}/test`),
+  // The configs in a ZIP archive; saves nothing.
+  readZip: (zip: Blob) => api.post<VpnFile[]>('/api/admin/vpns/zip', zip),
 }
 
 export interface Permission {

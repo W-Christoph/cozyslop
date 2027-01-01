@@ -286,6 +286,15 @@ with copy buttons for the token and the container's `COZYCAST_ROOM` /
 Removal confirms that viewers are disconnected and saved chat, settings and
 permissions return when the name is registered again.
 
+## VPN
+
+`/admin/vpn` saves the WireGuard configs: dropped or chosen `.conf` files, a ZIP
+(the admin picks from its configs) or pasted text. Up to 10 added at once are
+tested right away, which finds their countries. In the room, people with the
+remote right get the shield in the toolbar (on a phone under More), which opens
+`VpnWindow`. `vpnLabel` (`src/room/vpn.ts`) calls a VPN by its country unless its
+name has it already.
+
 ## Password reset links
 
 Accounts in the admin area keep the direct password reset and add a Reset

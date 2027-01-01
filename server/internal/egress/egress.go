@@ -2,9 +2,9 @@
 // server has no network but the one to the server, and its apps use this
 // proxy. A room on another computer (docs/home-hosting.md) has none but the
 // one to its agent, which carries a proxy there through the tunnel to this
-// one. Websites therefore see the server's address, host names are looked up
-// here, and nothing reaches private networks: neither the home's nor the
-// server's.
+// one. Websites therefore see the server's address, or that of the VPN the
+// room is switched to (Exit, internal/vpn), host names are looked up there,
+// and nothing reaches private networks: neither the home's nor the server's.
 package egress
 
 import (
@@ -19,7 +19,6 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
-	"time"
 )
 
 // Port is where the proxy listens on the server's tunnel address.
@@ -73,10 +72,12 @@ type Proxy struct {
 	// has under way at once: each costs the server two open files, and the
 	// website needs some too. 0 means no bound.
 	MaxPerClient int
-	Log          *slog.Logger
+	// Exit finds the exit of the room at an address; its error refuses the
+	// request. nil = all share one, straight from this machine.
+	Exit func(ctx context.Context, client netip.Addr) (*Exit, error)
+	Log  *slog.Logger
 
-	once      sync.Once
-	transport *http.Transport
+	shared *Exit
 
 	mu     sync.Mutex
 	active map[string]int // connections and requests under way, by address
@@ -85,7 +86,7 @@ type Proxy struct {
 // New is the proxy with the defaults: public addresses, no port 25, and far
 // more connections than Firefox opens through a proxy (32, and WebSockets).
 func New() *Proxy {
-	return &Proxy{BlockedPorts: map[uint16]bool{25: true}, MaxPerClient: 512}
+	return &Proxy{BlockedPorts: map[uint16]bool{25: true}, MaxPerClient: 512, shared: NewExit(Direct)}
 }
 
 func (p *Proxy) allow(ip netip.Addr) bool {
@@ -95,10 +96,17 @@ func (p *Proxy) allow(ip netip.Addr) bool {
 	return Public(ip)
 }
 
-// Dial connects to host:port if one of its addresses is allowed. The
-// address checked is the address dialed, so a name cannot resolve to a
-// public address for the check and a private one for the connection.
+// Dial connects to host:port from this machine, if one of its addresses is
+// allowed.
 func (p *Proxy) Dial(ctx context.Context, network, address string) (net.Conn, error) {
+	return p.dial(ctx, p.shared, address)
+}
+
+// dial connects to host:port through the exit if one of its addresses is
+// allowed. The address checked is the address dialed, so a name cannot
+// resolve to a public address for the check and a private one for the
+// connection.
+func (p *Proxy) dial(ctx context.Context, exit *Exit, address string) (net.Conn, error) {
 	host, portText, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
@@ -107,27 +115,28 @@ func (p *Proxy) Dial(ctx context.Context, network, address string) (net.Conn, er
 	if err != nil || port == 0 || p.BlockedPorts[uint16(port)] {
 		return nil, errDenied
 	}
+	way, turn := exit.current()
 	var ips []netip.Addr
 	if ip, err := netip.ParseAddr(host); err == nil {
 		ips = []netip.Addr{ip}
-	} else {
-		if ips, err = net.DefaultResolver.LookupNetIP(ctx, "ip", host); err != nil {
-			return nil, err
-		}
+	} else if ips, err = way.Lookup(ctx, host); err != nil {
+		return nil, err
 	}
-	d := net.Dialer{Timeout: 10 * time.Second}
-	lastErr := errDenied
+	var to []netip.AddrPort
 	for _, ip := range ips {
 		if !p.allow(ip) || (ip.Unmap() == p.Own && port != 80 && port != 443) {
 			continue
 		}
-		c, err := d.DialContext(ctx, "tcp", netip.AddrPortFrom(ip.Unmap(), uint16(port)).String())
-		if err == nil {
-			return c, nil
-		}
-		lastErr = err
+		to = append(to, netip.AddrPortFrom(ip.Unmap(), uint16(port)))
 	}
-	return nil, lastErr
+	if len(to) == 0 {
+		return nil, errDenied
+	}
+	c, err := dialAny(ctx, way, to)
+	if err != nil {
+		return nil, err
+	}
+	return exit.keep(c, turn)
 }
 
 // enter counts a connection or request of client, unless it has too many
@@ -160,23 +169,32 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.leave(client)
+	exit := p.shared
+	if p.Exit != nil {
+		ip, _ := netip.ParseAddr(client)
+		var err error
+		if exit, err = p.Exit(r.Context(), ip.Unmap()); err != nil {
+			if p.Log != nil {
+				p.Log.Warn("egress refused", "err", err)
+			}
+			http.Error(w, "no way out for this room", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	if r.Method == http.MethodConnect {
-		p.connect(w, r)
+		p.connect(w, r, exit)
 		return
 	}
 	if !r.URL.IsAbs() || r.URL.Scheme != "http" {
 		http.Error(w, "this is a proxy", http.StatusBadRequest)
 		return
 	}
-	p.once.Do(func() {
-		p.transport = &http.Transport{DialContext: p.Dial, MaxIdleConns: 100, IdleConnTimeout: 90 * time.Second}
-	})
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL = r.URL
 			pr.Out.Host = r.URL.Host
 		},
-		Transport: p.transport,
+		Transport: exit.http(p),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			p.refuse(w, r.Host, err)
 		},
@@ -184,8 +202,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp.ServeHTTP(w, r)
 }
 
-func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
-	up, err := p.Dial(r.Context(), "tcp", r.Host)
+func (p *Proxy) connect(w http.ResponseWriter, r *http.Request, exit *Exit) {
+	up, err := p.dial(r.Context(), exit, r.Host)
 	if err != nil {
 		p.refuse(w, r.Host, err)
 		return
@@ -228,6 +246,10 @@ func (p *Proxy) refuse(w http.ResponseWriter, host string, err error) {
 			p.Log.Info("egress refused", "port", port)
 		}
 		http.Error(w, "destination not allowed", http.StatusForbidden)
+		return
+	}
+	if errors.Is(err, ErrDown) {
+		http.Error(w, "The room's VPN is not connected.", http.StatusBadGateway)
 		return
 	}
 	http.Error(w, "cannot reach "+host, http.StatusBadGateway)

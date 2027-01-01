@@ -7,6 +7,7 @@ import { ServerSettingsTab } from './ServerSettingsTab'
 import { PermissionsTab } from './PermissionsTab'
 import { InvitesTab } from './InvitesTab'
 import { RoomsTab } from './RoomsTab'
+import { VpnTab } from './VpnTab'
 import { DiagnosticsTab } from './DiagnosticsTab'
 
 const nav: NavGroup[] = [
@@ -20,11 +21,12 @@ const nav: NavGroup[] = [
   },
   { label: 'Server', items: [
     { id: 'rooms', label: 'Rooms', icon: 'monitor', href: '/admin/rooms' },
+    { id: 'vpn', label: 'VPN', icon: 'shield', href: '/admin/vpn' },
     { id: 'settings', label: 'Server settings', icon: 'server', href: '/admin/settings' },
     { id: 'diagnostics', label: 'Diagnostics', icon: 'activity', href: '/admin/diagnostics' },
   ] },
 ]
-const tabs = ['accounts', 'permissions', 'invites', 'rooms', 'settings', 'diagnostics']
+const tabs = ['accounts', 'permissions', 'invites', 'rooms', 'vpn', 'settings', 'diagnostics']
 
 export function AdminPage() {
   const { params } = useRoute()
@@ -46,6 +48,8 @@ export function AdminPage() {
           <InvitesTab />
         ) : tab === 'rooms' ? (
           <RoomsTab />
+        ) : tab === 'vpn' ? (
+          <VpnTab />
         ) : tab === 'diagnostics' ? (
           <DiagnosticsTab />
         ) : (

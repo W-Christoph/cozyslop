@@ -234,6 +234,23 @@ most recently joined live tab; a plain kick removes only the target identity.
 |---|---|---|---|---|
 | `PUT /api/admin/settings` | Admin | `{"message":"…","registration":"open","watchlog":false}`; full replacement (`watchlog` omitted = `false`) | 200 saved global settings; turning `watchlog` off makes rooms drop the episode they follow and any open suggestion at their next poll | 400 message over 4096 characters or registration other than `open` / `invite` |
 
+## Admin VPNs
+
+The WireGuard configs rooms can be switched to (`docs/architecture.md`, VPN).
+A VPN is `{"id":1,"name":"Sweden","server":"<host:port>","country":"SE","state":"up","rooms":["default"]}`:
+`country` is where its last test came out (`""` if unknown), `state`
+`connecting`, `up` or `down` (`""` while nothing uses it) and `rooms` those
+switched to it. The config itself, which has a private key, is never returned.
+
+| Method and path | Caller | Request body | Response | Notable errors |
+|---|---|---|---|---|
+| `GET /api/admin/vpns` | Admin | None | 200 `{"vpns":[…],"rooms":["default"]}`; `rooms` are those that can use one | |
+| `POST /api/admin/vpns` | Admin | `{"name":"…","config":"[Interface]…"}` | 201 VPN | 400 what is wrong with the config, the name (1 to 64 characters), a config saved already, or over 200 VPNs; 409 name taken |
+| `POST /api/admin/vpns/zip` | Admin | A ZIP archive, at most 4 MiB | 200 `[{"name":"se-sto-wg-001","config":"…"}]`, its `.conf` files; nothing is saved | 400 no ZIP, or no configs in it; 413 too large |
+| `PATCH /api/admin/vpns/{id}` | Admin | `{"name":"…"}` | 200 VPN | 404 gone; 409 name taken |
+| `DELETE /api/admin/vpns/{id}` | Admin | None | 204 | 404 gone; 409 a room is switched to it |
+| `POST /api/admin/vpns/{id}/test` | Admin | None | 200 `{"address":"…","country":"SE"}`, as a website (Cloudflare's trace page) sees it; takes up to 20 seconds | 404 gone; 502 it does not connect, or no website loads |
+
 ## Admin diagnostics
 
 What the server keeps for troubleshooting (`docs/architecture.md`,
@@ -319,7 +336,7 @@ A tab sends a chat message as `{"type":"chat_send","body":"…","ref":7}`;
 `ref` is its own number for it (optional). Once the message is in the chat
 the tab gets `{"type":"chat_sent","ref":7}`. Any other message can have a
 `ref` too: whatever is refused is answered with an `error` message that names
-the `ref` it had. The web app sends one with `chat_edit`, `restart`,
+the `ref` it had. The web app sends one with `chat_edit`, `restart`, `vpn`,
 `file_delete` and `file_play`, to say what went wrong where it was asked for.
 A tab sends `{"type":"muted","muted":…,"paused":…,"listening":…}`:
 `paused` (only with `muted`) means the stream is paused, `listening` (only
@@ -335,6 +352,14 @@ always allowed and trusted users are allowed once per hour per room. The
 server broadcasts `{"type":"restarting","by":"<nickname>"}` to everyone
 before restarting. Disabled, unauthorized and cooldown requests receive an
 `error` message through the usual room protocol.
+`welcome.vpn` is the VPN the room's browsing goes through and those it can be
+switched to, `{"id":1,"state":"up","choices":[{"id":1,"name":"Sweden","country":"SE"}]}`:
+`id` `0` is none, `state` `connecting`, `up` or `down` (`""` without one). It is
+`null` if there are none or the room cannot use one.
+`{"type":"vpn","vpn":…}` follows when it changes. Clients with the remote right
+send `{"type":"vpn","id":1}` to switch it for everyone (`0` for none); with
+remote ownership nobody else may hold the remote. The others get
+`{"type":"vpn_switched","by":"<nickname>","name":"Sweden"}` (`""` for none).
 Clients with the upload right send `{"type":"file_delete","name":"<file>"}`
 to delete a file of the desktop's Downloads folder, and
 `{"type":"file_play","name":"<file>"}` to play one on the desktop (in VLC,

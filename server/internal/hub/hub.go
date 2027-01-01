@@ -21,6 +21,7 @@ import (
 	"cozycast/internal/diag"
 	"cozycast/internal/neko"
 	"cozycast/internal/store"
+	"cozycast/internal/vpn"
 )
 
 const chatSweepInterval = time.Minute
@@ -38,6 +39,9 @@ type Hub struct {
 	// Watchlog is the watchlog's database; nil = there is no watchlog, and
 	// SetWatchlog turns nothing on. Set before Start.
 	Watchlog *store.Watchlog
+	// VPNs are what rooms' browsing can go through (vpn.go); nil = nothing.
+	// Set before Start.
+	VPNs *vpn.Manager
 	// Diagnostics keeps the requests to the rooms' helpers; nil = nothing
 	// does. Set before Start.
 	Diagnostics *diag.Store
@@ -85,6 +89,9 @@ type RoomConfig struct {
 	// OpenURL opens a web page in the desktop's Firefox, for requests that
 	// carry PlayToken; "" if the room has no such helper.
 	OpenURL string
+	// Proxied: the room has no way to the internet but the server's proxy,
+	// which can lead it through a VPN.
+	Proxied bool
 	// HibernateURL pauses and continues the programs on the room's desktop
 	// (worker/hibernate.py), for requests that carry PlayToken; "" if the
 	// room has no such helper.
@@ -185,6 +192,9 @@ func (h *Hub) Start(ctx context.Context) error {
 		r.mu.Unlock()
 	}
 	h.ctx = ctx
+	if h.VPNs != nil {
+		h.VPNs.Changed = h.vpnsChanged
+	}
 	for _, r := range h.rooms {
 		h.startRoom(r)
 	}
@@ -292,12 +302,16 @@ func (h *Hub) makeRoom(rc RoomConfig) *Room {
 	r.start, r.stop, r.running = rc.Start, rc.Stop, rc.Running
 	r.playURL, r.playToken, r.statusURL, r.openURL = rc.PlayURL, rc.PlayToken, rc.StatusURL, rc.OpenURL
 	r.hibernateURL, r.memoryURL = rc.HibernateURL, rc.MemoryURL
+	r.proxied = rc.Proxied
 	return r
 }
 
 func (h *Hub) startRoom(r *Room) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	r.cancel = cancel
+	r.mu.Lock()
+	r.vpnSent = r.vpnLocked()
+	r.mu.Unlock()
 	go func() { defer close(r.done); r.run(ctx) }()
 }
 

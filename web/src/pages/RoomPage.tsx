@@ -19,6 +19,7 @@ import { UserCard } from '../components/room/UserCard'
 import type { HoverName } from '../components/room/UserHoverName'
 import { UserStrip } from '../components/room/UserStrip'
 import { VideoArea } from '../components/room/VideoArea'
+import { VpnWindow } from '../components/room/VpnWindow'
 import { useCameraStrip, useRoomFullscreen } from '../components/room/useRoomFullscreen'
 import { useScreenKeyboard } from '../components/room/useScreenKeyboard'
 import { useRoomPresence } from '../components/room/useRoomPresence'
@@ -35,7 +36,7 @@ export function RoomRoute() {
   return <RoomContext.Provider value={store}><RoomPage key={`${params.room}:${query.access ?? ''}`} /></RoomContext.Provider>
 }
 
-export type RoomWindow = 'files' | 'settings' | 'watchlog'
+export type RoomWindow = 'files' | 'settings' | 'watchlog' | 'vpn'
 
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
@@ -56,8 +57,8 @@ export function RoomPage() {
   const keyboard = useScreenKeyboard(page)
   const [chatOpen, setChatOpen] = useState(true)
   const [userlistHidden, setUserlistHidden] = useState(false)
-  // Windows over the room: the desktop's files, the room's settings and the
-  // watchlog.
+  // Windows over the room: the desktop's files, the room's settings, the
+  // watchlog and the VPN.
   const [roomWindow, setRoomWindow] = useState<RoomWindow | null>(null)
   // The watchlog's window as one show's.
   const [watchFocus, setWatchFocus] = useState<WatchlogFocus | null>(null)
@@ -86,6 +87,7 @@ export function RoomPage() {
   useAwayLine()
   useDropGuard()
   const files = store.rights.value.upload
+  const vpn = store.rights.value.remote && store.vpn.value !== null
   // For accounts, while the server keeps one.
   const watchlog = serverSettings.value.watchlog && store.self.value?.anonymous === false && me.value !== null && !me.value.watchlogOff
   const { audioOnly, chatWidth, chatViewOnPause, streamBuffer, tcpOnly, autoTcp, autoBuffer } = preferences.value
@@ -103,8 +105,8 @@ export function RoomPage() {
   const chatShown = chatOpen || chatView || phone
   const unreadChat = useUnreadChat(chatShown)
   useEffect(() => {
-    if ((!admin && roomWindow === 'settings') || (!files && roomWindow === 'files') || (!watchlog && roomWindow === 'watchlog')) setRoomWindow(null)
-  }, [admin, files, watchlog, roomWindow])
+    if ((!admin && roomWindow === 'settings') || (!files && roomWindow === 'files') || (!watchlog && roomWindow === 'watchlog') || (!vpn && roomWindow === 'vpn')) setRoomWindow(null)
+  }, [admin, files, watchlog, vpn, roomWindow])
   const wanted = watchlogWanted.value
   useEffect(() => {
     if (!wanted) return
@@ -168,6 +170,7 @@ export function RoomPage() {
       {roomWindow === 'files' && files && <FilesWindow onClose={closeWindow} />}
       {roomWindow === 'settings' && admin && <RoomSettingsWindow onClose={closeWindow} />}
       {roomWindow === 'watchlog' && watchlog && <WatchlogWindow key={watchFocus?.animeId ?? ''} focus={watchFocus} onClose={closeWindow} />}
+      {roomWindow === 'vpn' && vpn && <VpnWindow onClose={closeWindow} />}
       <UserCard hover={hover} />
     </div>
   )

@@ -3,6 +3,7 @@ package hub
 import (
 	"cozycast/internal/rights"
 	"cozycast/internal/store"
+	"cozycast/internal/vpn"
 )
 
 // Room WebSocket protocol. Every message is a JSON object with a "type".
@@ -61,6 +62,33 @@ type welcomeMsg struct {
 	Playing *WatchPlaying  `json:"playing"`
 	Watch   *WatchProposal `json:"watch"`
 	Mine    *WatchMine     `json:"watchMine"`
+	VPN     *RoomVPN       `json:"vpn"` // nil if there is none to switch to
+}
+
+// RoomVPN is the VPN the room's browsing goes through, and the ones it can
+// be switched to (vpn.go).
+type RoomVPN struct {
+	ID      int64       `json:"id"`    // 0 = none
+	State   vpn.State   `json:"state"` // "connecting" | "up" | "down"; "" without one
+	Choices []VPNChoice `json:"choices"`
+}
+
+type VPNChoice struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Country string `json:"country"` // like "SE"; "" if unknown
+}
+
+type vpnMsg struct {
+	Type string   `json:"type"` // "vpn"
+	VPN  *RoomVPN `json:"vpn"`
+}
+
+// vpnSwitchedMsg tells the others that someone switched the room's VPN.
+type vpnSwitchedMsg struct {
+	Type string `json:"type"` // "vpn_switched"
+	By   string `json:"by"`   // nickname
+	Name string `json:"name"` // "" = no VPN
 }
 
 // WatchPlaying is the episode VLC plays on the desktop (watch.go).
@@ -249,7 +277,7 @@ type ClientMsg struct {
 	Type      string `json:"type"`
 	Body      string `json:"body"`      // chat_send, chat_edit, whisper
 	Ref       int64  `json:"ref"`       // the tab's own number for any message, named in the answer (chat_sent, error); 0 = none wanted
-	ID        int64  `json:"id"`        // chat_edit, chat_delete, watch_*: the suggestion
+	ID        int64  `json:"id"`        // chat_edit, chat_delete, watch_*: the suggestion; vpn: the VPN, 0 = none
 	Typing    bool   `json:"typing"`    // typing
 	Active    bool   `json:"active"`    // activity
 	Muted     bool   `json:"muted"`     // muted

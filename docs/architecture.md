@@ -171,6 +171,10 @@ from both existing users and numeric account identity keys retained in chat.
   anonymous, type (`text` | `image` | `video`), body, media, edited,
   created_at. Kept for 1 hour, at most 1000 per room; media files are deleted
   with their message.
+- `vpns`: id, name (unique), config (the WireGuard file as imported, with its
+  private key), country (where its last test came out), created_at.
+- `room_vpns`: room (primary key), vpn_id. The VPN a room is switched to; no
+  row = none.
 
 ### The watchlog's database
 
@@ -343,6 +347,42 @@ connection to such a room (API, observer, proxied WebSockets, file
 transfers, title and play helpers) is dialed through the tunnel instead of
 the network. The server's private key is `wireguard.key` in the data
 directory. See [home-hosting.md](home-hosting.md).
+
+## VPN
+
+Rooms reach the internet only through the server's proxy
+(`internal/egress`), so the proxy decides where their connections go out.
+`internal/vpn` gives it WireGuard tunnels to choose from, in the process like
+the one above.
+
+- **The room's exit.** The proxy knows a client by its address: the room whose
+  neko is there (`exits.go`; host names are looked up at most every 5
+  seconds). Each room has one `egress.Exit`, which holds all its open
+  connections. A switch closes every one of them, including plain HTTP's kept
+  for the next request, and drops those still being made: nothing goes out the
+  old way afterwards. A client that is none of the rooms goes out directly
+  only while no room has a VPN.
+- **Names** are looked up through the VPN, at the config's `DNS`, or 1.1.1.1
+  and 9.9.9.9 if it has none. What the proxy refuses (private addresses, port
+  25) it refuses there too, so a room cannot reach the VPN's own network.
+- **It fails closed.** While the VPN does not answer, requests get a 502. The
+  choices are loaded before the proxy starts, so a restart opens no gap.
+- **Connections.** A VPN is connected while a room is switched to it or an
+  admin tests it. Rooms on the same one share the connection: a second with the
+  same key would end the first. It counts as down after 25 seconds of sending
+  without an answer, or 3 minutes after its last handshake, and the rooms'
+  connections through it are closed then, as nothing else would end them.
+  wireguard-go keeps trying, so it comes back by itself.
+- **Configs** are `wg-quick` files with one `[Peer]`. Commands in them
+  (`PostUp`) are ignored, `AllowedIPs` is respected.
+- **Who.** Admins manage the VPNs. Switching needs the remote right and
+  respects who owns the remote, like playing a file. Rooms whose traffic does
+  not pass the proxy are not offered any (`proxied` in `exits.go`): only paired
+  rooms and, with `COZYCAST_ROOM_PROXY` set, those in `COZYCAST_ROOM_MEDIA`.
+
+Measured on a 2-core VPS: a 14 Mbit/s video takes 4 % of a
+core, and the most one core carries is about 1 Gbit/s. The distance to the VPN
+limits a single download: 169 Mbit/s at 30 ms, 52 Mbit/s at 120 ms.
 
 ## Room registration and runtime lifetime
 

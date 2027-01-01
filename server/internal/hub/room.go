@@ -117,6 +117,8 @@ type Room struct {
 
 	playURL, playToken string // the desktop's helper that plays files; set before run
 	openURL            string // the same helper, to open a page in Firefox
+	zoneURL            string // and to set the time zone websites see (zone.go)
+	zoneDue            chan struct{}
 
 	// The watchlog (watch.go). statusURL asks the play helper what VLC
 	// plays; set before run. watch is the episode playing, proposal the
@@ -206,6 +208,7 @@ func newRoom(h *Hub, name string, nc *neko.Client) *Room {
 		log:          slog.With("room", name),
 		ready:        make(chan struct{}),
 		done:         make(chan struct{}),
+		zoneDue:      make(chan struct{}, 1),
 		inbound:      ratelimit.New(40, 200*time.Millisecond),
 		chatUser:     ratelimit.New(10, 500*time.Millisecond),
 		chatAnon:     ratelimit.New(5, time.Second),
@@ -287,6 +290,9 @@ func (r *Room) run(ctx context.Context) {
 		work.Add(1)
 		go func() { defer work.Done(); r.watchPlayback(ctx) }()
 	}
+	if r.zoneURL != "" && r.proxied && r.hub.VPNs != nil {
+		work.Go(func() { r.watchZone(ctx) })
+	}
 	r.neko.WatchHost(ctx, func(init neko.Init) {
 		r.mu.Lock()
 		stream := r.streamLocked()
@@ -301,6 +307,7 @@ func (r *Room) run(ctx context.Context) {
 		// Rights that changed while neko was gone.
 		work.Go(func() { r.checkMembers(ctx) })
 		r.settleSleep()
+		r.zoneSoon()
 	}, r.desktopLost, r.setHost)
 }
 

@@ -251,6 +251,10 @@ container, no change to `.env`.
 
 - Switching ends what is loading or playing in the room. Reload the page if a
   video stops. Websites may ask you to log in again from another country.
+- Websites see the time zone of the VPN's country, as YouTube does not play if
+  the two do not match; without a VPN, that of the server's country. Nothing
+  needs to be set, and the desktop's clock stays as it is. A config whose
+  country is not known yet gets it with the first **Test**.
 - If the VPN's server stops answering, the room moves on to another in the same
   country or city, if there is one. Otherwise, or if that server was picked
   itself, the room has no internet until it is back or someone switches. It

@@ -386,6 +386,18 @@ the one above.
   stutter and which no ping shows: 200 questions in 4 seconds to the VPN's own
   name server. An answer after more than a second counts as lost. Pings would
   not do: Proton lets about 5 a second through, whoever they are for.
+- **The time zone.** Websites compare the browser's with where its address is;
+  YouTube does not play if they do not match. So the server works out the one
+  of the room's exit (`zone.go`: by country, and by city or US state where a
+  country has several) and tells the room's play helper (`POST
+  /timezone?zone=<name>`, `hub/zone.go`) at every change, when the room
+  connects or wakes, and every 30 seconds. Firefox waits for it at the helper
+  (`GET /timezone`) and sets `timezoneOverride` on its tabs
+  (`worker/firefox/mozilla.cfg`), which pages, their frames and workers see at
+  once, without loading again. It is kept in the profile for the tabs Firefox
+  opens as it starts. Service workers and other programs keep the desktop's.
+  Without a VPN it is this server's own country, which it asks
+  `www.cloudflare.com/cdn-cgi/trace` once, when the first room needs it.
 - **Connections.** A server is connected while a room is switched to it or an
   admin tests it. Rooms on the same one share the connection: a second with the
   same key would end the first. It counts as down after 25 seconds of sending
@@ -559,7 +571,8 @@ answered with `file_result`), so that the server decides who may:
   nobody else may hold the remote: it changes what everyone watches. The
   room image runs a second helper (`worker/play.py`, port 8082) that
   answers `POST /play?name=<file>` by opening the file in VLC, fullscreen,
-  and closing the VLC it started before.
+  and closing the VLC it started before. Opening pages in Firefox (Watchlog)
+  and its time zone (VPN) go through this helper too.
 
 A third helper pauses the desktop's programs while nobody is in the room
 (`worker/hibernate.py`, port 8083; `server/internal/hub/hibernate.go`).

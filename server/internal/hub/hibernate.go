@@ -118,6 +118,7 @@ func (r *Room) wake() {
 			r.mu.Lock()
 			r.sleep = sleepAwake
 			r.mu.Unlock()
+			r.zoneSoon()
 			if frozen {
 				r.log.Info("woken")
 			}

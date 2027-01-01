@@ -47,6 +47,11 @@ type Manager struct {
 	failed   map[string]time.Time // servers that stopped answering
 	// Connections of whoever is none of the rooms.
 	stranger *egress.Exit
+
+	// This server's own country (zone.go), "" before it is known.
+	homeMu     sync.Mutex
+	home       string
+	homeFailed bool // and that was logged
 }
 
 type entry struct {

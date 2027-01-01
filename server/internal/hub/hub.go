@@ -89,6 +89,9 @@ type RoomConfig struct {
 	// OpenURL opens a web page in the desktop's Firefox, for requests that
 	// carry PlayToken; "" if the room has no such helper.
 	OpenURL string
+	// ZoneURL sets the time zone the desktop's Firefox tells websites, for
+	// requests that carry PlayToken; "" if the room has no such helper.
+	ZoneURL string
 	// Proxied: the room has no way to the internet but the server's proxy,
 	// which can lead it through a VPN.
 	Proxied bool
@@ -301,7 +304,7 @@ func (h *Hub) makeRoom(rc RoomConfig) *Room {
 	r.restart, r.defaultScreen, r.titleURL = rc.Restart, rc.DefaultScreen, rc.TitleURL
 	r.start, r.stop, r.running = rc.Start, rc.Stop, rc.Running
 	r.playURL, r.playToken, r.statusURL, r.openURL = rc.PlayURL, rc.PlayToken, rc.StatusURL, rc.OpenURL
-	r.hibernateURL, r.memoryURL = rc.HibernateURL, rc.MemoryURL
+	r.hibernateURL, r.memoryURL, r.zoneURL = rc.HibernateURL, rc.MemoryURL, rc.ZoneURL
 	r.proxied = rc.Proxied
 	return r
 }

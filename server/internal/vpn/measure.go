@@ -201,6 +201,22 @@ func (t *Tunnel) get(ctx context.Context, url string) (*http.Response, error) {
 	return client.Do(req)
 }
 
+// readTrace reads the address and the country from Cloudflare's trace; "" for
+// what it does not say.
+func readTrace(body string) (address, country string) {
+	for _, line := range strings.Split(body, "\n") {
+		switch k, v, _ := strings.Cut(strings.TrimSpace(line), "="); k {
+		case "ip":
+			address = v
+		case "loc":
+			if isCountry(v) {
+				country = v
+			}
+		}
+	}
+	return address, country
+}
+
 // outside is the address websites see, its country, and how far they are.
 func (t *Tunnel) outside(ctx context.Context, page string) (TestResult, error) {
 	var r TestResult
@@ -213,16 +229,7 @@ func (t *Tunnel) outside(ctx context.Context, page string) (TestResult, error) {
 	if err != nil {
 		return r, err
 	}
-	for _, line := range strings.Split(string(body), "\n") {
-		switch k, v, _ := strings.Cut(strings.TrimSpace(line), "="); k {
-		case "ip":
-			r.Address = v
-		case "loc":
-			if isCountry(v) {
-				r.Country = v
-			}
-		}
-	}
+	r.Address, r.Country = readTrace(string(body))
 	if _, err := netip.ParseAddr(r.Address); err != nil {
 		return TestResult{}, fmt.Errorf("vpn: the test page answered %d without an address", res.StatusCode)
 	}

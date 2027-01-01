@@ -13,7 +13,9 @@ episode": in the tab that has it already, or in one that has another
 episode of its show (same=, addresses with {ep} for the number, or of a
 page), or else in a new tab. Firefox does that itself (firefox/mozilla.cfg):
 it waits for the pages to open (GET /opening). One that does not (yet) is
-handed the page on its command line, for a new tab.
+handed the page on its command line, for a new tab. POST /timezone?zone=<name>
+sets the time zone that Firefox tells websites, "" for the desktop's own:
+Firefox waits for that, too (GET /timezone).
 
 supervisord runs this as the desktop's user: VLC has to open on their
 desktop, and whoever holds the remote can start it by hand anyway. Every
@@ -48,6 +50,10 @@ pending = []  # {"url", "same", "taken": threading.Event}
 waiting = 0  # Firefox's requests waiting now
 OPEN_WAIT = 10  # seconds a request of Firefox's waits before it asks again
 TAKE_WAIT = 3  # seconds a page waits for Firefox before the command line
+
+# The time zone Firefox is to tell websites; None before the server said.
+zones = threading.Condition()
+zone = None
 
 
 def path_of(name):
@@ -140,6 +146,26 @@ def next_page():
         finally:
             waiting -= 1
     return {"url": page["url"], "same": page["same"]}
+
+
+def set_zone(name):
+    """Whether name can be a time zone's, which Firefox is then told."""
+    global zone
+    if not re.fullmatch(r"[A-Za-z0-9_+/-]{0,64}", name):
+        return False
+    with zones:
+        zone = name
+        zones.notify_all()
+    return True
+
+
+def next_zone(have):
+    """The time zone, once it is another than Firefox has; None if it was not
+    within OPEN_WAIT seconds."""
+    with zones:
+        if zones.wait_for(lambda: zone not in (None, have), timeout=OPEN_WAIT):
+            return zone
+    return None
 
 
 def status():
@@ -246,22 +272,30 @@ class Handler(BaseHTTPRequestHandler):
         return TOKEN and hmac.compare_digest(given.encode(), ("Bearer " + TOKEN).encode())
 
     def do_GET(self):
-        path = urlsplit(self.path).path
-        if path not in ("/status", "/opening"):
+        url = urlsplit(self.path)
+        path = url.path
+        if path not in ("/status", "/opening", "/timezone"):
             return self.answer(404, "Unknown action.")
         if not self.allowed():
             return self.answer(403, "Not allowed.")
         if path == "/opening":
             page = next_page()
             return self.answer(200, json.dumps(page), "application/json") if page else self.answer(204, "")
+        if path == "/timezone":
+            name = next_zone(parse_qs(url.query).get("have", [""])[0])
+            return self.answer(204, "") if name is None else self.answer(200, json.dumps({"zone": name}), "application/json")
         self.answer(200, json.dumps(status()), "application/json")
 
     def do_POST(self):
         url = urlsplit(self.path)
-        if url.path not in ("/play", "/open"):
+        if url.path not in ("/play", "/open", "/timezone"):
             return self.answer(404, "Unknown action.")
         if not self.allowed():
             return self.answer(403, "Not allowed.")
+        if url.path == "/timezone":
+            if not set_zone(parse_qs(url.query).get("zone", [""])[0]):
+                return self.answer(400, "Not a time zone.")
+            return self.answer(204, "")
         if url.path == "/open":
             query = parse_qs(url.query)
             try:

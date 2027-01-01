@@ -30,6 +30,7 @@ func (r *Room) vpnLocked() *RoomVPN {
 // connected.
 func (h *Hub) vpnsChanged() {
 	for _, r := range h.Rooms() {
+		r.zoneSoon()
 		r.mu.Lock()
 		if view := r.vpnLocked(); !reflect.DeepEqual(view, r.vpnSent) {
 			r.vpnSent = view

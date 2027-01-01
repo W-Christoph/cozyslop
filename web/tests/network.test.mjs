@@ -93,7 +93,7 @@ test('TCP that is no better than UDP is given up for the visit', (t) => {
   f.play(12, { late: 40 })
   assert.equal(f.neko.tcpOnly, false)
   assert.equal(f.neko.buffer, null)
-  assert.deepEqual(f.network.notice.value, { kind: 'slow', tcp: false })
+  assert.deepEqual(f.network.notice.value, { kind: 'slow' })
   f.connected()
   f.play(120, { loss: 10 })
   assert.equal(f.neko.tcpOnly, false, 'no second try')
@@ -108,7 +108,7 @@ test('TCP that stutters, but less than UDP did, is kept with a bigger buffer', (
   f.play(20, { late: 40, fps: 20 })
   assert.equal(f.neko.tcpOnly, true)
   assert.equal(f.neko.buffer, 2000)
-  assert.deepEqual(f.network.notice.value, { kind: 'slow', tcp: true })
+  assert.deepEqual(f.network.notice.value, { kind: 'slow' })
   f.network.notice.value = null
   f.play(60, { late: 40, fps: 20 })
   assert.equal(f.network.notice.value, null, 'said once')
@@ -128,7 +128,7 @@ test('TCP that does not connect is given up, but not because the room is away', 
   f.neko.mediaState = 'checking'
   expire()
   assert.equal(f.neko.tcpOnly, false)
-  assert.deepEqual(f.network.notice.value, { kind: 'no-tcp' })
+  assert.equal(f.network.notice.value, null, 'nothing anyone could do about it')
 })
 
 test('a failed media connection counts against TCP only if it never worked', (t) => {

@@ -19,10 +19,9 @@ export interface NetworkOptions {
   autoBuffer: boolean
 }
 
-// What was just done, to tell the user. no-tcp: the network does not let it
-// through; slow: the stream stutters over TCP too, which is kept if it is
-// still the better of the two.
-export type NetworkNotice = { kind: 'tcp' | 'no-tcp' } | { kind: 'slow'; tcp: boolean } | { kind: 'buffer'; milliseconds: number }
+// What was just done, to tell the user. slow: the stream stutters over TCP
+// too, which is kept if it is still the better of the two.
+export type NetworkNotice = { kind: 'tcp' | 'slow' } | { kind: 'buffer'; milliseconds: number }
 
 const SAMPLE_MS = 2_000
 // After (re)connecting or a change the first samples say little: the stream
@@ -97,7 +96,7 @@ export class StreamNetwork {
         if (status !== 'connected') this.now.value = null
       }),
       // Not when it worked before: then the network itself went away.
-      neko.on('closed', (reason) => { if (reason === 'media connection failed' && !this.connected) this.leaveTcp({ kind: 'no-tcp' }) }),
+      neko.on('closed', (reason) => { if (reason === 'media connection failed' && !this.connected) this.leaveTcp() }),
     ]
   }
 
@@ -162,10 +161,10 @@ export class StreamNetwork {
     const mayBuffer = autoBuffer && streamBuffer === null && supportsStreamBuffer()
     if (this.tcp.value) {
       if (stutters < STUTTERS) return
-      if (average(this.window, 'trouble') >= this.udpTrouble) this.leaveTcp({ kind: 'slow', tcp: false })
+      if (average(this.window, 'trouble') >= this.udpTrouble) this.leaveTcp({ kind: 'slow' })
       else if (!this.toldSlow) {
         this.toldSlow = true
-        this.notice.value = { kind: 'slow', tcp: true }
+        this.notice.value = { kind: 'slow' }
         if (mayBuffer) this.setBuffer(BUFFERS[BUFFERS.length - 1])
       }
       return
@@ -218,12 +217,14 @@ export class StreamNetwork {
     if (!this.tcp.value) return
     this.tcpTimer = window.setTimeout(() => {
       // No media connection yet: it is the room that is not there.
-      if (this.neko.mediaState) this.leaveTcp({ kind: 'no-tcp' })
+      if (this.neko.mediaState) this.leaveTcp()
       else this.awaitTcp()
     }, TCP_CONNECT_MS)
   }
 
-  private leaveTcp(why: NetworkNotice) {
+  // Without a word when the network does not let TCP through: nobody can do
+  // anything about it, and the stream is as it was.
+  private leaveTcp(why: NetworkNotice | null = null) {
     if (!this.tcp.value) return
     this.tcpFailed = true
     this.tcp.value = false

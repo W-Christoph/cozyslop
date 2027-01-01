@@ -193,9 +193,12 @@ stream (`neko/streamStats.ts`) and, over the last 30 seconds:
   still. It does not try again on this visit. TCP that stutters less than UDP
   did is kept, with a buffer of 2 s.
 
-`room/NetworkNotice` says what was changed, with Undo, which turns all of it
-off for the visit; Settings › Stream shows the state, and has a switch for
-each (`autoTcp`, `autoBuffer`). TCP or a buffer chosen by hand is left alone.
+`room/NetworkNotice` says what was changed, in a few words in the corner of
+the stream for 5 seconds; clicks go through it. Only when TCP does not help
+enough does it have a button, Sound only, and stays for 10. TCP that is
+blocked is not mentioned. Settings › Stream shows the state, with Undo, which
+turns all of it off for the visit, and has a switch for each (`autoTcp`,
+`autoBuffer`). TCP or a buffer chosen by hand is left alone.
 
 Why TCP is only a try, measured on 2026-12-24 (Chrome on Android, 46 ms away,
 about 1 Mbit/s, loss made with netem; "made up" is the share of the sound the

@@ -18,7 +18,7 @@ const network = (notice: Notice | null = null) => ({
   notice: signal(notice), tcp: signal(true), buffer: signal(1000), now: signal({ udp: false, loss: 0 }), undo() {},
 }) as unknown as StreamNetwork
 const room = (notice?: Notice) => ({
-  network: network(notice), restartAvailable: signal(true), rights: signal({ admin: true, trusted: true }), error: signal(null),
+  network: network(notice), paused: signal(false), restartAvailable: signal(true), rights: signal({ admin: true, trusted: true }), error: signal(null),
 }) as unknown as RoomStore
 
 function Settings({ page, query }: { page: SettingsSection; query?: string }) {
@@ -45,7 +45,7 @@ const Stream = ({ notice, children }: { notice: Notice; children?: ComponentChil
 )
 const notices: [string, Notice][] = [
   ['Data gets lost', { kind: 'tcp' }], ['The stream stutters', { kind: 'buffer', milliseconds: 500 }],
-  ['TCP does not connect', { kind: 'no-tcp' }], ['TCP does not help', { kind: 'slow', tcp: false }], ['TCP helps a little', { kind: 'slow', tcp: true }],
+  ['TCP does not help enough', { kind: 'slow' }],
 ]
 
 export const settingsScenes: Scene[] = [
@@ -58,6 +58,6 @@ export const settingsScenes: Scene[] = [
   })),
   { name: 'network-notices', about: 'What the room says when it changes the connection.', width: 900, surface: 'room',
     render: () => <Variants columns={1} items={notices.map(([label, notice]) => [label, <Stream notice={notice} />])} /> },
-  { name: 'network-notices-phone', about: 'The same on a phone.', width: 390, surface: 'room', window: { height: 980 },
+  { name: 'network-notices-phone', about: 'The same on a phone.', width: 390, surface: 'room', window: { height: 660 },
     render: () => <Variants columns={1} items={notices.map(([label, notice]) => [label, <Stream notice={notice} />])} /> },
 ]

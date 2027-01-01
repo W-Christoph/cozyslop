@@ -1,49 +1,47 @@
 import { useEffect } from 'preact/hooks'
-import { preferences, settingsOpen, updatePreferences } from '../../app/state'
+import { preferences, updatePreferences } from '../../app/state'
 import type { NetworkNotice as Notice } from '../../room/network'
 import { Icon } from '../ui/Icon'
 import { useRoomStore } from './RoomContext'
 import styles from './NetworkNotice.module.css'
 
-const SHOWN_MS = 15_000
+const SHOWN_MS = 5_000
+const SHOWN_WITH_BUTTON_MS = 10_000
 
-function text(notice: Notice, soundOnly: boolean): [title: string, detail: string] {
+function text(notice: Notice) {
   switch (notice.kind) {
-    case 'tcp': return ['Switched to TCP', 'Your network keeps losing data. TCP sends it again; the stream runs a moment behind.']
-    case 'buffer': return [`Buffering ${notice.milliseconds / 1000} s`, 'The stream was stuttering. It now runs a little behind live.']
-    case 'no-tcp': return ['TCP is blocked', 'Your network does not let it through. The stream is back on the usual connection.']
-    case 'slow': return ['Your network can’t keep up', (notice.tcp ? 'TCP helps, but the stream still stutters.' : 'TCP did not help, so the stream is back on the usual connection.') + (soundOnly ? '' : ' Sound only needs far less data.')]
+    case 'tcp': return 'Switched to TCP'
+    case 'buffer': return `Delay adjusted: ${notice.milliseconds / 1000} s`
+    case 'slow': return 'Weak connection'
   }
 }
 
-// Says what room/network.ts just changed because of a bad network, with a
-// way back. Settings › Stream shows the same for as long as it lasts.
+// A line in the corner of the stream about what room/network.ts just changed
+// because of a bad network. Settings › Stream has the details and the way
+// back.
 export function NetworkNotice() {
-  const { network } = useRoomStore()
+  const { network, paused } = useRoomStore()
   const notice = network.notice.value
-  const { audioOnly } = preferences.value
+  const stopped = paused.value
+  const button = notice?.kind === 'slow' && !preferences.value.audioOnly
+  const shown = button ? SHOWN_WITH_BUTTON_MS : SHOWN_MS
   const close = () => { network.notice.value = null }
   useEffect(() => {
     if (!notice) return
-    const timer = window.setTimeout(() => { if (network.notice.peek() === notice) close() }, SHOWN_MS)
+    // Without a stream there is nothing to say, and "Paused" is in the corner.
+    if (stopped) return close()
+    const timer = window.setTimeout(() => { if (network.notice.peek() === notice) close() }, shown)
     return () => window.clearTimeout(timer)
-  }, [network, notice])
-  const [title, detail] = notice ? text(notice, audioOnly) : []
-  const changed = notice?.kind === 'tcp' || notice?.kind === 'buffer'
+  }, [network, notice, stopped, shown])
   return (
-    <div role="status">
-      {notice && <div class={styles.notice} key={title}>
-        <Icon name="activity" class={styles.icon} />
-        <div class={styles.text}>
-          <div class={styles.title}>{title}</div>
-          <div class={styles.detail}>{detail}</div>
-        </div>
-        <div class={styles.actions}>
-          {changed && <button type="button" onClick={() => network.undo()}>Undo</button>}
-          {notice.kind === 'slow' && !audioOnly && <button type="button" onClick={() => { updatePreferences({ audioOnly: true }); close() }}>Sound only</button>}
-          <button type="button" onClick={() => { settingsOpen.value = 'stream'; close() }}>Settings</button>
-        </div>
-        <button type="button" class={styles.close} aria-label="Close" onClick={close}><Icon name="x" size={16} /></button>
+    <div role="status" class={styles.corner}>
+      {notice && !stopped && <div class={styles.notice} key={text(notice)} style={{ '--shown': `${shown}ms` }}>
+        <Icon name="activity" size={15} class={styles.icon} />
+        {text(notice)}
+        {button && <>
+          <button type="button" class={styles.action} onClick={() => { updatePreferences({ audioOnly: true }); close() }}>Sound only</button>
+          <button type="button" class={styles.close} aria-label="Close" onClick={close}><Icon name="x" size={13} /></button>
+        </>}
       </div>}
     </div>
   )

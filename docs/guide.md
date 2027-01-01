@@ -401,9 +401,9 @@ room, but no rebuild. The room desktop's files survive that.
 
 The room looks after itself: when a viewer's network keeps losing data, their
 stream reconnects over TCP, and when it stutters, it is held back by up to 2
-seconds. A note over the stream says so and offers Undo. If TCP does not get
+seconds. A short note in the corner of the stream says so. If TCP does not get
 through or does not help, the stream returns to the usual connection. This
-only affects the viewer it happens to. Both can be turned off under
+only affects the viewer it happens to. Both can be undone or turned off under
 **Settings → Stream**, which also shows what is in use right now. TCP needs
 the room's media port open for TCP as well as UDP.
 

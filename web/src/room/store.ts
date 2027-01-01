@@ -9,9 +9,9 @@ import { NekoClient, type DesktopFile, type NekoStatus } from '../neko/client'
 import { Emitter } from '../neko/emitter'
 import { StreamNetwork } from './network'
 import { avatarOf, matchedPingNames } from './people'
-import type { ChatMessage, KickReason, Rights, RoomSettings, RoomVpn, ServerMessage, User, WatchMark, WatchMine, WatchPlaying, WatchProposal } from './protocol'
+import type { ChatMessage, KickReason, Rights, RoomSettings, RoomVpn, VpnCheck, VpnServer, ServerMessage, User, WatchMark, WatchMine, WatchPlaying, WatchProposal } from './protocol'
 import { RoomSocket } from './socket'
-import { vpnLabel } from './vpn'
+import { countryName, readPlace } from './vpn'
 
 // Reconnecting the stream backs off from 1.5 s to 30 s; after a few failed
 // attempts in a row the user is told instead of seeing endless "connecting".
@@ -113,7 +113,11 @@ export class RoomStore extends Emitter<RoomEvents> {
   readonly restartError = signal('')
   // The VPN the room's browsing goes through; null: there is none to pick.
   readonly vpn = signal<RoomVpn | null>(null)
-  readonly vpnPending = signal<number | null>(null) // the one switched to here, until the server has
+  readonly vpnPending = signal<string | null>(null) // what is switched to here, until the server has
+  readonly vpnServers = signal<Readonly<Record<string, readonly VpnServer[]>>>({}) // by country ("mullvad:SE"), as far as they were asked for
+  readonly vpnTesting = signal('') // the place whose servers are pinged for this tab
+  private vpnTestNext: string[] = [] // the places after that
+  readonly vpnCheck = signal<VpnCheck | null>(null) // of the server in use, asked for in this tab
   readonly vpnError = signal('')
 
   // remote, as neko sees this tab
@@ -190,6 +194,8 @@ export class RoomStore extends Emitter<RoomEvents> {
         this.failFileActions()
         this.refusals.clear()
         this.vpnPending.value = null
+        this.vpnTesting.value = ''
+        this.vpnCheck.value = null
         this.failEdit('The connection was lost before this was saved.')
         // The server drops our neko member with the socket; a new token
         // comes after reconnecting.
@@ -523,23 +529,53 @@ export class RoomStore extends Emitter<RoomEvents> {
     this.socket.send({ type: 'restart', ref })
   }
 
-  // Switch the room's browsing to a VPN, or to none (0), for everyone.
-  switchVpn(id: number) {
+  // Switch the room's browsing to a country, a city, a server or no VPN (''),
+  // for everyone. The same place again is for a server that is nearer, as
+  // tested since.
+  switchVpn(choice: string) {
     this.vpnError.value = ''
     if (this.server.value !== 'connected') { this.vpnError.value = 'Not connected to the room.'; return }
-    if (id === this.vpn.value?.id) return
-    this.vpnPending.value = id
+    if (choice === this.vpn.value?.choice && !readPlace(choice).country) return
+    this.vpnPending.value = choice
     const ref = ++this.lastRef
     this.refusals.set(ref, (reason) => { this.vpnPending.value = null; this.vpnError.value = reason })
-    this.socket.send({ type: 'vpn', id, ref })
+    this.socket.send({ type: 'vpn', choice, ref })
+  }
+
+  listVpnServers(country: string) {
+    this.socket.send({ type: 'vpn_servers', choice: country })
+  }
+
+  // Measure how far the servers in a place are, then those in the next.
+  testVpns(place: string, ...next: string[]) {
+    this.vpnError.value = ''
+    if (this.server.value !== 'connected') { this.vpnError.value = 'Not connected to the room.'; return }
+    this.vpnTesting.value = place
+    this.vpnTestNext = next
+    const ref = ++this.lastRef
+    this.refusals.set(ref, (reason) => { this.vpnTesting.value = ''; this.vpnError.value = reason })
+    this.socket.send({ type: 'vpn_test', choice: place, ref })
+  }
+
+  // Count the packets the connection to the VPN's server loses.
+  checkVpn() {
+    this.vpnError.value = ''
+    const server = this.vpn.value?.server?.id
+    if (this.server.value !== 'connected' || !server) { this.vpnError.value = 'Not connected to the room.'; return }
+    const was = this.vpnCheck.value
+    this.vpnCheck.value = { server, packets: 200, lost: [], ping: 0, done: false }
+    const ref = ++this.lastRef
+    this.refusals.set(ref, (reason) => { this.vpnCheck.value = was; this.vpnError.value = reason })
+    this.socket.send({ type: 'vpn_check', ref })
   }
 
   private setVpn(vpn: RoomVpn | null) {
     const was = this.vpn.value
     this.vpn.value = vpn
-    if (vpn?.id === this.vpnPending.value) this.vpnPending.value = null
+    if (vpn?.server?.id !== this.vpnCheck.value?.server) this.vpnCheck.value = null
+    if (vpn?.choice === this.vpnPending.value) this.vpnPending.value = null
     // Nothing on the desktop says why pages stop loading.
-    if (vpn?.state === 'down' && was && (was.state !== 'down' || was.id !== vpn.id) && this.rights.value.remote) {
+    if (vpn?.state === 'down' && was && (was.state !== 'down' || was.choice !== vpn.choice) && this.rights.value.remote) {
       this.notify('The VPN does not answer, so websites do not load. Pick another one.')
     }
   }
@@ -769,8 +805,22 @@ export class RoomStore extends Emitter<RoomEvents> {
         this.setVpn(msg.vpn)
         break
       case 'vpn_switched': {
-        const choice = this.vpn.value?.choices.find((c) => c.name === msg.name)
-        this.notify(msg.name ? `${msg.by} switched the VPN to ${choice ? vpnLabel(choice).label : msg.name}.` : `${msg.by} turned the VPN off.`)
+        const to = countryName(msg.country) || msg.name || msg.country
+        this.notify(to ? `${msg.by} switched the VPN to ${to}.` : `${msg.by} turned the VPN off.`)
+        break
+      }
+      case 'vpn_servers':
+        this.vpnServers.value = { ...this.vpnServers.value, [msg.place]: msg.servers }
+        break
+      case 'vpn_tested':
+        if (this.vpnTesting.value !== msg.place) break
+        this.vpnTesting.value = ''
+        if (this.vpnTestNext.length) this.testVpns(this.vpnTestNext[0], ...this.vpnTestNext.slice(1))
+        break
+      case 'vpn_check': {
+        // Not of a server the room left since, or after the window was closed.
+        const { type: _, ...check } = msg
+        if (this.vpnCheck.value?.server === check.server) this.vpnCheck.value = check
         break
       }
       case 'file_result': {

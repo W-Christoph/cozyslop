@@ -112,6 +112,8 @@ type Room struct {
 	proxied   bool
 	vpnSent   *RoomVPN
 	vpnSwitch *ratelimit.Limiter // the room's: each switch ends all its connections
+	vpnTest   *ratelimit.Limiter // the room's
+	vpnCheck  *ratelimit.Limiter // the room's
 
 	playURL, playToken string // the desktop's helper that plays files; set before run
 	openURL            string // the same helper, to open a page in Firefox
@@ -211,6 +213,8 @@ func newRoom(h *Hub, name string, nc *neko.Client) *Room {
 		chatIP:       ratelimit.New(20, 250*time.Millisecond),
 		showLimit:    ratelimit.New(5, 3*time.Second),
 		vpnSwitch:    ratelimit.New(5, 3*time.Second),
+		vpnTest:      ratelimit.New(5, 3*time.Second),
+		vpnCheck:     ratelimit.New(3, 20*time.Second),
 		settings:     store.RoomSettings{Name: name, Access: "public"},
 		members:      make(map[string]*member),
 		clients:      make(map[string]*Client),

@@ -104,18 +104,49 @@ export interface WatchProposal {
   viewers: WatchViewer[]
 }
 
-// The VPN the room's browsing goes through, and the ones it can be switched
-// to (server/internal/hub/vpn.go).
+// What the room's browsing goes through, and what it can be switched to
+// (server/internal/hub/vpn.go).
 export interface RoomVpn {
-  id: number // 0 = none
+  choice: string // a country, "mullvad:SE", or a city, "mullvad:SE/Gothenburg", where a server is picked; or a server's id; "" = no VPN
   state: 'connecting' | 'up' | 'down' | '' // '' without one
-  choices: VpnChoice[]
+  server: VpnServer | null // the one the choice came to; null if there is none any more
+  services: VpnService[]
 }
 
-export interface VpnChoice {
-  id: number
+export interface VpnService {
+  id: string // "mullvad", "proton" or "other"
+  servers: number
+  countries: VpnCountry[]
+  unsorted: VpnServer[] // servers whose country is not known
+}
+
+export interface VpnCountry {
+  code: string // like "SE"
+  servers: number
+  cities: string[]
+  name: string // its server's, if it has only one
+  ping: number // ms, of the nearest measured; 0 = none was
+  speed: number // bit/s, of the fastest measured; 0 = none was
+}
+
+// How the connection to the VPN's server in use does.
+export interface VpnCheck {
+  server: string // its id
+  packets: number // sent in all
+  lost: number[] // in each step that is over, of 40
+  ping: number // ms; 0 before it is done
+  done: boolean
+}
+
+export interface VpnServer {
+  id: string
+  service: string // as in VpnService
   name: string
-  country: string // like "SE"; "" if unknown
+  country: string // "" if unknown
+  city: string // "" if unknown
+  line: number // Gbit/s it is connected to the internet with; 0 = unknown
+  ping: number // ms; 0 = not measured
+  speed: number // bit/s; 0 = not measured
 }
 
 export type ServerMessage =
@@ -158,7 +189,10 @@ export type ServerMessage =
   | { type: 'preview'; image: string; time?: number }
   | { type: 'restarting'; by: string }
   | { type: 'vpn'; vpn: RoomVpn | null }
-  | { type: 'vpn_switched'; by: string; name: string } // by someone else; name "": no VPN
+  | { type: 'vpn_switched'; by: string; country: string; name: string } // by someone else; name: the server's, "" = any of the country's; both "": no VPN
+  | { type: 'vpn_servers'; place: string; servers: VpnServer[] } // answers vpn_servers
+  | { type: 'vpn_tested'; place: string } // answers vpn_test; what was measured came before it
+  | ({ type: 'vpn_check' } & VpnCheck) // answers vpn_check, some times a second until it is done
   | { type: 'file_result'; action: 'delete' | 'play'; name: string; error: string } // error "" if it worked
   | { type: 'kicked'; reason: KickReason; bannedUntil?: number | null }
   | { type: 'error'; message: string; ref?: number } // ref: of the message that failed, if it had one
@@ -175,7 +209,10 @@ export type ClientMessage =
   | { type: 'whisper'; to: string; body: string }
   | { type: 'remote_reset' }
   | { type: 'restart'; ref: number }
-  | { type: 'vpn'; id: number; ref: number } // switch the room to it; 0 = none
+  | { type: 'vpn'; choice: string; ref: number } // switch the room to it, as in RoomVpn
+  | { type: 'vpn_servers'; choice: string } // list a country's servers
+  | { type: 'vpn_test'; choice: string; ref: number } // ping the servers of a country, a city or a service, "mullvad:"
+  | { type: 'vpn_check'; ref: number } // count the packets the VPN in use loses
   | { type: 'neko_token' }
   | { type: 'preview' } // a still of the desktop, for the chat view while paused
   | { type: 'file_delete' | 'file_play'; name: string; ref: number } // a file in the desktop's Downloads

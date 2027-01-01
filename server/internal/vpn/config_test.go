@@ -12,9 +12,9 @@ const (
 )
 
 // As Mullvad's and Proton's sites offer them.
-const mullvad = "[Interface]\r\n# Device: Happy Seal\r\nPrivateKey = " + keyA + "\r\nAddress = 10.66.12.34/32,fc00:bbbb:bbbb:bb01::3:c21/128\r\nDNS = 10.64.0.1\r\n\r\n" +
+const mullvadConfig = "[Interface]\r\n# Device: Happy Seal\r\nPrivateKey = " + keyA + "\r\nAddress = 10.66.12.34/32,fc00:bbbb:bbbb:bb01::3:c21/128\r\nDNS = 10.64.0.1\r\n\r\n" +
 	"[Peer]\r\nPublicKey = " + keyB + "\r\nAllowedIPs = 0.0.0.0/0,::0/0\r\nEndpoint = 185.213.154.68:51820\r\n"
-const proton = `[Interface]
+const protonConfig = `[Interface]
 # Key for test
 # Bouncing = 0
 # NAT-PMP (Port Forwarding) = off
@@ -31,7 +31,7 @@ PersistentKeepalive = 25
 `
 
 func TestParseConfig(t *testing.T) {
-	c, err := ParseConfig(mullvad)
+	c, err := ParseConfig(mullvadConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,12 +44,12 @@ func TestParseConfig(t *testing.T) {
 			t.Errorf("covers %s", ip)
 		}
 	}
-	c, err = ParseConfig(proton)
+	c, err = ParseConfig(protonConfig)
 	if err != nil || c.Addresses[0].String() != "10.2.0.2" || c.Keepalive != 25 {
 		t.Errorf("proton: %+v %v", c, err)
 	}
 	// Without name servers it asks public ones, through the VPN.
-	c, err = ParseConfig(strings.Replace(proton, "DNS = 10.2.0.1", "PostUp = rm -rf /\nMTU = 1380", 1))
+	c, err = ParseConfig(strings.Replace(protonConfig, "DNS = 10.2.0.1", "PostUp = rm -rf /\nMTU = 1380", 1))
 	if err != nil || len(c.DNS) != 2 || c.MTU != 1380 {
 		t.Errorf("no DNS: %+v %v", c, err)
 	}
@@ -65,10 +65,10 @@ func TestParseConfigErrors(t *testing.T) {
 		"no allowed IPs": {"AllowedIPs = 0.0.0.0/0, ::/0", "", "AllowedIPs"},
 		"two peers":      {"[Peer]", "[Peer]\n[Peer]", "more than one"},
 		"bad MTU":        {"DNS = 10.2.0.1", "MTU = 9000", "MTU is not valid"},
-		"not a config":   {proton, "<html>", "not a WireGuard config"},
-		"empty":          {proton, "", "not a WireGuard config"},
+		"not a config":   {protonConfig, "<html>", "not a WireGuard config"},
+		"empty":          {protonConfig, "", "not a WireGuard config"},
 	} {
-		_, err := ParseConfig(strings.Replace(proton, tt.old, tt.new, 1))
+		_, err := ParseConfig(strings.Replace(protonConfig, tt.old, tt.new, 1))
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: %v", name, err)
 		}

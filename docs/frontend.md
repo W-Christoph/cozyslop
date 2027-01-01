@@ -289,11 +289,21 @@ permissions return when the name is registered again.
 ## VPN
 
 `/admin/vpn` saves the WireGuard configs: dropped or chosen `.conf` files, a ZIP
-(the admin picks from its configs) or pasted text. Up to 10 added at once are
-tested right away, which finds their countries. In the room, people with the
-remote right get the shield in the toolbar (on a phone under More), which opens
-`VpnWindow`. `vpnLabel` (`src/room/vpn.ts`) calls a VPN by its country unless its
-name has it already.
+(the admin picks from its configs) or pasted text. Nothing is tested unless the
+admin presses Test (a server's address, ping and speed) or Measure pings.
+Mullvad is one row; `VpnServers` lists its servers, to test them one by one.
+
+In the room, people with the remote right get the shield in the toolbar (on a
+phone under More), which opens `VpnWindow`: how it is now, the VPN services if
+there is more than one, and the service's countries. A click on a country goes
+there, its arrow opens its cities and servers, each with its best one. Test
+pings what is listed. Check connection counts the packets the VPN in use loses
+(`vpn_check`); admins can measure its speed after that, with the request of the
+admin area. `checkVerdict` says what is good. The window is as tall whatever it
+shows, and its scroll bar has a lane of its own next to the list. From 9
+countries on there is a search, and the last 4 used in this browser come first
+(`src/room/vpn.ts`). Flags (`Flag`) come from `country-flag-icons`, as Windows
+has none among its emoji; each is a file of its own, loaded when it is shown.
 
 ## Password reset links
 

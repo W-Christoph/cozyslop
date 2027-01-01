@@ -1,5 +1,7 @@
 // JSON API client. Errors carry the server's user-facing message.
 
+import type { VpnServer } from './room/protocol'
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -235,14 +237,20 @@ export const adminPairing = {
   reject: (id: string) => api.del<void>(`/api/admin/pairing/${encodeURIComponent(id)}`),
 }
 
-// A VPN rooms can be switched to. Its config, with the key, is not given out.
+// What an admin saved under VPN. Its config, with the key, is not given out.
 export interface AdminVpn {
   id: number
   name: string
-  server: string // host:port
-  country: string // where its last test came out, like "SE"; "" if unknown
-  state: 'connecting' | 'up' | 'down' | '' // '' while no room uses it
-  rooms: string[] // switched to it
+  service: string // "mullvad", "proton" or "other"
+  provider: string // "mullvad": it leads to all of its servers; "" for a config's one
+  server: string // host:port; "" with a provider
+  country: string // like "SE"; "" if unknown, or with a provider
+  ping: number // ms; 0 = not measured, or with a provider
+  speed: number // bit/s; likewise
+  servers: number
+  countries: number
+  listedAt: number // when the provider's list was loaded, unix seconds
+  uses: { room: string; server: VpnServer; state: 'connecting' | 'up' | 'down'; load: number }[] // load: bit/s coming in now
 }
 
 export interface VpnFile {
@@ -256,8 +264,12 @@ export const adminVpns = {
   add: (file: VpnFile) => api.post<AdminVpn>('/api/admin/vpns', file),
   rename: (id: number, name: string) => api.patch<AdminVpn>(`/api/admin/vpns/${id}`, { name }),
   remove: (id: number) => api.del<void>(`/api/admin/vpns/${id}`),
-  // Which address and country websites see through it.
-  test: (id: number) => api.post<{ address: string; country: string }>(`/api/admin/vpns/${id}/test`),
+  servers: (id: number) => api.get<VpnServer[]>(`/api/admin/vpns/${id}/servers`),
+  // How a server does: what websites see, how far they are and how fast. Its
+  // id is the VPN's, with a provider followed by /<server's name>.
+  test: (server: string) => api.post<{ address: string; country: string; ping: number; speed: number }>('/api/admin/vpns/test', { server }),
+  // Measures how far all are, one server of each city; takes two seconds.
+  ping: () => api.post<void>('/api/admin/vpns/ping'),
   // The configs in a ZIP archive; saves nothing.
   readZip: (zip: Blob) => api.post<VpnFile[]>('/api/admin/vpns/zip', zip),
 }

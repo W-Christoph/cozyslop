@@ -207,7 +207,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/vpns/zip", s.adminReadVPNZip)
 	mux.HandleFunc("PATCH /api/admin/vpns/{id}", s.adminRenameVPN)
 	mux.HandleFunc("DELETE /api/admin/vpns/{id}", s.adminDeleteVPN)
-	mux.HandleFunc("POST /api/admin/vpns/{id}/test", s.adminTestVPN)
+	mux.HandleFunc("GET /api/admin/vpns/{id}/servers", s.adminVPNServers)
+	mux.HandleFunc("POST /api/admin/vpns/test", s.adminTestVPN)
+	mux.HandleFunc("POST /api/admin/vpns/ping", s.adminPingVPNs)
 
 	mux.HandleFunc("GET /api/admin/diagnostics", s.adminDiagnostics)
 	mux.HandleFunc("DELETE /api/admin/diagnostics", s.adminClearDiagnostics)

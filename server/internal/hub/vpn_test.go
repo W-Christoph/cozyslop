@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 
 	"cozycast/internal/auth"
@@ -38,45 +39,72 @@ func TestSwitchVPN(t *testing.T) {
 		t.Fatalf("offered %+v without VPNs", got)
 	}
 
-	sweden, err := m.Add(f.ctx, "Sweden", fmt.Sprintf(vpnConfig, 9))
+	sweden, err := m.Add(f.ctx, "wg-SE-1", fmt.Sprintf(vpnConfig, 9))
 	requireOK(t, err)
 	got := g.wait(t, "vpn").(vpnMsg).VPN
-	requireEqual(t, got.ID, 0)
+	requireEqual(t, got.Choice, "")
 	requireEqual(t, got.State, "")
-	requireEqual(t, len(got.Choices), 1)
-	requireEqual(t, got.Choices[0], VPNChoice{ID: sweden.ID, Name: "Sweden"})
+	requireEqual(t, len(got.Services), 1)
+	requireEqual(t, got.Services[0].Countries[0].Code, "SE")
+	requireEqual(t, got.Services[0].Countries[0].Servers, 1)
+	place := got.Services[0].ID + ":SE"
+	id := strconv.FormatInt(sweden.ID, 10)
 	h.wait(t, "vpn")
 
 	// It takes the remote right, and nobody else owning the remote.
-	f.r.Handle(f.ctx, guest, ClientMsg{Type: "vpn", ID: sweden.ID})
+	f.r.Handle(f.ctx, guest, ClientMsg{Type: "vpn", Choice: id})
 	expectError(t, g, notAllowed)
 	other, o := f.join(f.remote("other"))
 	f.r.setHost(holder.ID)
-	f.r.Handle(f.ctx, other, ClientMsg{Type: "vpn", ID: sweden.ID, Ref: 7})
+	f.r.Handle(f.ctx, other, ClientMsg{Type: "vpn", Choice: id, Ref: 7})
 	refused := o.wait(t, "error").(errorMsg)
 	requireEqual(t, refused.Message, "holder nick owns the remote.")
 	requireEqual(t, refused.Ref, 7)
-	if id, _ := m.Room(f.r.Name); id != 0 {
+	if m.Room(f.r.Name).Choice != "" {
 		t.Fatal("switched without the right to")
 	}
 
-	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn", ID: sweden.ID})
+	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn", Choice: id})
 	got = g.wait(t, "vpn").(vpnMsg).VPN
-	requireEqual(t, got.ID, sweden.ID)
+	requireEqual(t, got.Choice, id)
+	requireEqual(t, got.Server.Name, "wg-SE-1")
 	requireEqual(t, got.State, vpn.Connecting)
-	requireEqual(t, g.wait(t, "vpn_switched").(vpnSwitchedMsg), vpnSwitchedMsg{Type: "vpn_switched", By: "holder nick", Name: "Sweden"})
+	requireEqual(t, g.wait(t, "vpn_switched").(vpnSwitchedMsg), vpnSwitchedMsg{Type: "vpn_switched", By: "holder nick", Country: "SE", Name: "wg-SE-1"})
 	// Who joins now is told at once.
 	_, late := f.join(anon("late"))
-	requireEqual(t, late.wait(t, "welcome").(welcomeMsg).VPN.ID, sweden.ID)
+	requireEqual(t, late.wait(t, "welcome").(welcomeMsg).VPN.Choice, id)
 
-	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn", ID: 99})
+	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn", Choice: "99"})
 	expectError(t, h, "That VPN was removed.")
 	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn"})
 	requireEqual(t, g.wait(t, "vpn_switched").(vpnSwitchedMsg).Name, "")
-	if id, _ := m.Room(f.r.Name); id != 0 {
+	if m.Room(f.r.Name).Choice != "" {
 		t.Fatal("still on a VPN")
 	}
 	requireEqual(t, h.count("vpn_switched"), 0)
+
+	// A country: any server there.
+	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn", Choice: place})
+	requireEqual(t, g.wait(t, "vpn_switched").(vpnSwitchedMsg), vpnSwitchedMsg{Type: "vpn_switched", By: "holder nick", Country: "SE"})
+	for got = g.wait(t, "vpn").(vpnMsg).VPN; got.Server == nil; got = g.wait(t, "vpn").(vpnMsg).VPN {
+	}
+	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn_servers", Choice: place})
+	requireEqual(t, h.wait(t, "vpn_servers").(vpnServersMsg).Servers[0].ID, id)
+	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn_test", Choice: place})
+	requireEqual(t, h.wait(t, "vpn_tested").(vpnTestedMsg).Place, place)
+	// Nobody answers there, so there is nothing to check; and not too often.
+	for range 3 {
+		f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn_check"})
+		expectError(t, h, "The VPN is not connected.")
+	}
+	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn_check"})
+	expectError(t, h, "The connection was checked several times just now. Try again in 20 seconds.")
+	for _, ask := range []string{"vpn_servers", "vpn_test", "vpn_check"} {
+		f.r.Handle(f.ctx, guest, ClientMsg{Type: ask, Choice: place})
+		expectError(t, g, notAllowed)
+	}
+	f.r.Handle(f.ctx, holder, ClientMsg{Type: "vpn"})
+	g.wait(t, "vpn_switched")
 
 	// The last one removed: no longer offered.
 	requireOK(t, m.Remove(f.ctx, sweden.ID, f.h.VPNRooms()))
@@ -90,14 +118,14 @@ func TestVPNOnlyForProxiedRooms(t *testing.T) {
 	f := newFixture(t, store.RoomSettings{})
 	m := withVPNs(t, f)
 	f.r.proxied = false
-	info, err := m.Add(f.ctx, "Sweden", fmt.Sprintf(vpnConfig, 9))
+	info, err := m.Add(f.ctx, "wg-SE-1", fmt.Sprintf(vpnConfig, 9))
 	requireOK(t, err)
 	c, rec := f.join(f.remote("holder"))
 	if got := rec.wait(t, "welcome").(welcomeMsg).VPN; got != nil {
 		t.Fatalf("offered %+v", got)
 	}
 	requireEqual(t, len(f.h.VPNRooms()), 0)
-	f.r.Handle(f.ctx, c, ClientMsg{Type: "vpn", ID: info.ID})
+	f.r.Handle(f.ctx, c, ClientMsg{Type: "vpn", Choice: fmt.Sprint(info.ID)})
 	expectError(t, rec, "This room cannot use a VPN.")
 }
 

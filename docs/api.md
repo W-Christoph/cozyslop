@@ -237,19 +237,31 @@ most recently joined live tab; a plain kick removes only the target identity.
 ## Admin VPNs
 
 The WireGuard configs rooms can be switched to (`docs/architecture.md`, VPN).
-A VPN is `{"id":1,"name":"Sweden","server":"<host:port>","country":"SE","state":"up","rooms":["default"]}`:
-`country` is where its last test came out (`""` if unknown), `state`
-`connecting`, `up` or `down` (`""` while nothing uses it) and `rooms` those
-switched to it. The config itself, which has a private key, is never returned.
+A VPN is `{"id":1,"name":"Sweden","service":"proton","provider":"","server":"<host:port>","country":"SE","ping":31,"speed":60400000,"servers":1,"countries":1,"listedAt":0,"uses":[…]}`:
+`country` is guessed from its name and then where its last test came out (`""`
+if unknown), `ping` is in ms and `speed` in bit/s (`0` = not measured).
+`service` is `"mullvad"`, `"proton"` or `"other"`, as its config looks.
+`provider` is `"mullvad"` for a config that leads to all of Mullvad's servers;
+then `server`, `country`, `ping` and `speed` are empty and `listedAt` is when
+their list was loaded (unix seconds). `uses` are the rooms on it,
+`{"room":"default","server":<server>,"state":"up","load":0}`: `state` is
+`connecting`, `up` or `down`, `load` the bit/s coming in. The config itself,
+which has a private key, is never returned.
+
+A server is `{"id":"4/se-sto-wg-001","service":"mullvad","name":"se-sto-wg-001","country":"SE","city":"Stockholm","line":20,"ping":31,"speed":0}`;
+`line` is the Gbit/s it is connected to the internet with, as its service says
+(`0` = unknown). The id of a config's only server is the VPN's, as a string.
 
 | Method and path | Caller | Request body | Response | Notable errors |
 |---|---|---|---|---|
 | `GET /api/admin/vpns` | Admin | None | 200 `{"vpns":[…],"rooms":["default"]}`; `rooms` are those that can use one | |
-| `POST /api/admin/vpns` | Admin | `{"name":"…","config":"[Interface]…"}` | 201 VPN | 400 what is wrong with the config, the name (1 to 64 characters), a config saved already, or over 200 VPNs; 409 name taken |
-| `POST /api/admin/vpns/zip` | Admin | A ZIP archive, at most 4 MiB | 200 `[{"name":"se-sto-wg-001","config":"…"}]`, its `.conf` files; nothing is saved | 400 no ZIP, or no configs in it; 413 too large |
+| `POST /api/admin/vpns` | Admin | `{"name":"…","config":"[Interface]…"}` | 201 VPN | 400 what is wrong with the config, the name (1 to 64 characters), a config or Mullvad key saved already, Mullvad's list not loading, or over 200 VPNs; 409 name taken |
+| `POST /api/admin/vpns/zip` | Admin | A ZIP archive, at most 4 MiB | 200 `[{"name":"se-sto-wg-001","config":"…"}]`, its `.conf` files, or only one if all are Mullvad's with the same key; nothing is saved | 400 no ZIP, or no configs in it; 413 too large |
 | `PATCH /api/admin/vpns/{id}` | Admin | `{"name":"…"}` | 200 VPN | 404 gone; 409 name taken |
-| `DELETE /api/admin/vpns/{id}` | Admin | None | 204 | 404 gone; 409 a room is switched to it |
-| `POST /api/admin/vpns/{id}/test` | Admin | None | 200 `{"address":"…","country":"SE"}`, as a website (Cloudflare's trace page) sees it; takes up to 20 seconds | 404 gone; 502 it does not connect, or no website loads |
+| `DELETE /api/admin/vpns/{id}` | Admin | None | 204 | 404 gone; 409 a room is switched to it, or to a country or city only it leads to |
+| `GET /api/admin/vpns/{id}/servers` | Admin | None | 200 `[<server>,…]`; empty if it is gone | |
+| `POST /api/admin/vpns/ping` | Admin | None | 204 once the servers not in use were pinged, one of each city; takes about 2 seconds | |
+| `POST /api/admin/vpns/test` | Admin | `{"server":"<server id>"}` | 200 `{"address":"…","country":"SE","ping":31,"speed":60400000}`: address and country as a website (Cloudflare's trace page) sees them; takes up to 20 seconds | 404 gone; 502 it does not connect, or no website loads |
 
 ## Admin diagnostics
 
@@ -352,14 +364,33 @@ always allowed and trusted users are allowed once per hour per room. The
 server broadcasts `{"type":"restarting","by":"<nickname>"}` to everyone
 before restarting. Disabled, unauthorized and cooldown requests receive an
 `error` message through the usual room protocol.
-`welcome.vpn` is the VPN the room's browsing goes through and those it can be
-switched to, `{"id":1,"state":"up","choices":[{"id":1,"name":"Sweden","country":"SE"}]}`:
-`id` `0` is none, `state` `connecting`, `up` or `down` (`""` without one). It is
+`welcome.vpn` is the VPN the room's browsing goes through and what it can be
+switched to,
+`{"choice":"mullvad:SE","state":"up","server":<server>,"services":[{"id":"mullvad","servers":524,"countries":[{"code":"SE","servers":31,"cities":["Gothenburg",…],"name":"","ping":9,"speed":0}],"unsorted":[]}]}`.
+`choice` is a service's country (`"mullvad:SE"`) or city
+(`"mullvad:SE/Gothenburg"`), where the server is picked, a server's id, or `""`
+for no VPN. `state` is `connecting`, `up` or `down` (`""` without one) and
+`server` the one the choice came to (`null` if there is none any more). A
+country has its nearest `ping` and fastest `speed`, and its server's `name` if
+it has only one; `unsorted` are servers whose country is not known. It is all
 `null` if there are none or the room cannot use one.
 `{"type":"vpn","vpn":…}` follows when it changes. Clients with the remote right
-send `{"type":"vpn","id":1}` to switch it for everyone (`0` for none); with
-remote ownership nobody else may hold the remote. The others get
-`{"type":"vpn_switched","by":"<nickname>","name":"Sweden"}` (`""` for none).
+send `{"type":"vpn","choice":"mullvad:SE"}` to switch it for everyone; with
+remote ownership nobody else may hold the remote. The same place again goes to
+a server there that was tested to be nearer since, if there is one. The others
+get `{"type":"vpn_switched","by":"<nickname>","country":"SE","name":""}`, with
+the server's name if it was chosen itself (both `""` for no VPN).
+`{"type":"vpn_servers","choice":"mullvad:SE"}` is answered with
+`{"type":"vpn_servers","place":"mullvad:SE","servers":[<server>,…]}`.
+`{"type":"vpn_test","choice":"mullvad:SE"}` pings the servers of a country, a
+city or a whole service (`"mullvad:"`): `vpn` and `vpn_servers` messages with
+the results come first, then `{"type":"vpn_tested","place":"mullvad:SE"}`.
+`{"type":"vpn_check"}` sends 200 small packets through the VPN in use and is
+answered about ten times a second with
+`{"type":"vpn_check","server":"<server id>","packets":200,"lost":[0,0,1],"ping":0,"done":false}`:
+`lost` has the packets lost in each fortieth that is over, and `ping` (ms) is
+there when it is `done`. A room can be checked 3 times in a row and then every
+20 seconds. All of these need the remote right.
 Clients with the upload right send `{"type":"file_delete","name":"<file>"}`
 to delete a file of the desktop's Downloads folder, and
 `{"type":"file_play","name":"<file>"}` to play one on the desktop (in VLC,

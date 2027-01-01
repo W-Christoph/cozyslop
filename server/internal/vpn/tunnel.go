@@ -11,10 +11,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -127,6 +125,14 @@ func resolve(ctx context.Context, endpoint string) (netip.AddrPort, error) {
 	return netip.AddrPortFrom(ip.Unmap(), uint16(n)), nil
 }
 
+// Received is how many bytes had come from the server when State was last
+// asked.
+func (t *Tunnel) Received() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.received
+}
+
 // Resolve looks the server's name up again, if it has one: it may have moved.
 func (t *Tunnel) Resolve(ctx context.Context) error {
 	if _, err := netip.ParseAddrPort(t.cfg.Endpoint); err == nil {
@@ -215,40 +221,4 @@ func (t *Tunnel) Dial(ctx context.Context, to netip.AddrPort) (net.Conn, error) 
 		return nil, err // not a nil *TCPConn in a net.Conn
 	}
 	return c, nil
-}
-
-// Cloudflare's trace says which address asks, and the country it is in.
-const traceURL = "https://www.cloudflare.com/cdn-cgi/trace"
-
-// Outside is the address websites see, and its country, like "SE".
-func (t *Tunnel) Outside(ctx context.Context, url string) (address, country string, err error) {
-	client := &http.Client{Transport: &http.Transport{DialContext: t.net.DialContext, DisableKeepAlives: true}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return "", "", err
-	}
-	res, err := client.Do(req)
-	if err != nil {
-		return "", "", err
-	}
-	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
-	if err != nil {
-		return "", "", err
-	}
-	for _, line := range strings.Split(string(body), "\n") {
-		switch k, v, _ := strings.Cut(strings.TrimSpace(line), "="); k {
-		case "ip":
-			address = v
-		case "loc":
-			country = v
-		}
-	}
-	if _, err := netip.ParseAddr(address); err != nil {
-		return "", "", fmt.Errorf("vpn: the test page answered %d without an address", res.StatusCode)
-	}
-	if len(country) != 2 {
-		country = ""
-	}
-	return address, country, nil
 }

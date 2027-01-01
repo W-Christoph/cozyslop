@@ -1,0 +1,4 @@
+.flag { flex-shrink: 0; display: grid; place-items: center; width: 32px; height: 22px; border-radius: var(--radius); overflow: hidden; color: var(--text-muted); }
+.flag img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.flag:has(img) { box-shadow: 0 0 0 1px var(--border); }
+.large { width: 54px; height: 37px; border-radius: var(--radius-sm); }

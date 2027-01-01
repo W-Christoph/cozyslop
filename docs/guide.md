@@ -237,20 +237,33 @@ switched between countries. It works with any service that offers WireGuard
 configs, such as Mullvad or Proton, and needs nothing installed: no root, no
 container, no change to `.env`.
 
-1. Download one config per country from the VPN service, for the platform
-   Linux. Mullvad: **WireGuard configuration** on the account page; "All"
-   makes a ZIP of every server. Proton: **Downloads → WireGuard
-   configuration**.
-2. Drop the files, or the ZIP, on **Admin → VPN**. Each is tested, which also
-   finds its country.
-3. In the room, whoever may use the remote clicks the shield in the toolbar
-   and picks a country or **No VPN**. It applies to everyone in the room and is
-   kept until someone changes it.
+1. Download a config from the VPN service, for the platform Linux. Mullvad:
+   **WireGuard configuration** on the account page; one file of any server is
+   enough for all of its countries. Proton: **Downloads → WireGuard
+   configuration**, one file per server.
+2. Drop the files, or a ZIP of them, on **Admin → VPN**. **Test** shows whether
+   one works, its country, ping and speed.
+3. In the room, whoever may use the remote clicks the shield in the toolbar,
+   picks the VPN service and then a country. The arrow next to a country opens
+   its cities and servers, to pick one of them, or **Best** for the best one in
+   a city. **Turn off** goes back to no VPN. It applies to everyone in the room
+   and is kept until someone changes it.
 
 - Switching ends what is loading or playing in the room. Reload the page if a
   video stops. Websites may ask you to log in again from another country.
-- If the VPN stops answering, the room has no internet until it is back or
-  someone switches. It never falls back to the server's address by itself.
+- If the VPN's server stops answering, the room moves on to another in the same
+  country or city, if there is one. Otherwise, or if that server was picked
+  itself, the room has no internet until it is back or someone switches. It
+  never falls back to the server's address by itself.
+- If a video stutters, **Check connection** shows whether the VPN is why: it
+  sends 200 small packets and counts the lost ones, in 4 seconds. Up to 1 is
+  good, 5 or more are weak: try another server or city. Admins can also test the
+  speed there, which loads up to 40 MB. Neither says anything about a viewer's
+  own internet.
+- Servers are only tested when you ask for it. **Test** in the room measures how
+  far they are, and a country then uses its nearest one. **Test** in the admin
+  area also measures the speed, as the best second of a download. Services do
+  not say how busy their servers are.
 - Viewers' video does not go through the VPN, nor does anything else of the
   server's.
 - A config is one connection at the VPN service, whichever rooms share it. Do

@@ -77,7 +77,15 @@ func (r *Room) Handle(ctx context.Context, c *Client, msg ClientMsg) {
 	case "restart":
 		err = r.Restart(c)
 	case "vpn":
-		go func() { r.report(c, msg, r.switchVPN(ctx, c, msg.ID)) }()
+		go func() { r.report(c, msg, r.switchVPN(ctx, c, msg.Choice)) }()
+		return
+	case "vpn_servers":
+		err = r.listVPNServers(ctx, c, msg.Choice)
+	case "vpn_test":
+		go func() { r.report(c, msg, r.testVPNs(ctx, c, msg.Choice)) }()
+		return
+	case "vpn_check":
+		go func() { r.report(c, msg, r.checkVPN(ctx, c)) }()
 		return
 	case "file_delete", "file_play":
 		go r.fileAction(ctx, c, strings.TrimPrefix(msg.Type, "file_"), msg.Name)

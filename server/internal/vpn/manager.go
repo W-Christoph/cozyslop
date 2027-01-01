@@ -2,12 +2,14 @@ package vpn
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,23 +20,31 @@ import (
 	"cozycast/internal/store"
 )
 
-// Manager keeps the VPNs there are and which of them each room is switched
-// to. A VPN is only connected while a room is.
+// Manager keeps the VPNs there are, the servers they lead to (servers.go) and
+// what each room is switched to: a country or a city of a VPN service, where a
+// server is picked, or one server. A server is only connected while a room uses it.
 type Manager struct {
-	// Changed is called after anything List or Room answer changed. Set it
-	// before Run.
+	// Changed is called after anything Room answers changed. Set it before
+	// Run.
 	Changed func()
 
-	store    *store.Store
-	traceURL string
+	store                         *store.Store
+	traceURL, speedURL, relaysURL string
 
 	// change lets one change of VPNs, choices and connections at a time
 	// happen. Taken before mu, never while holding it.
-	change sync.Mutex
+	change  sync.Mutex
+	stopped bool // under change
 
-	mu    sync.Mutex
-	vpns  map[int64]*entry
-	rooms map[string]*room
+	mu       sync.Mutex
+	vpns     map[int64]*entry
+	relays   []relay // Mullvad's list, if a VPN needs it
+	relaysAt time.Time
+	servers  map[string]*server
+	conns    map[string]*connection // by server
+	rooms    map[string]*room
+	measured map[string]store.VPNMeasured
+	failed   map[string]time.Time // servers that stopped answering
 	// Connections of whoever is none of the rooms.
 	stranger *egress.Exit
 }
@@ -42,26 +52,39 @@ type Manager struct {
 type entry struct {
 	store.VPN
 	cfg    Config
-	broken bool    // the stored config cannot be read
-	tun    *Tunnel // nil while nothing uses it, or it could not be opened
+	broken bool // the stored config cannot be read
+}
+
+// connection is a server in use.
+type connection struct {
+	server *server
+	tun    *Tunnel // nil if it could not be opened
 	state  State
 	tests  int       // running now
 	retry  time.Time // when to open it again, after that failed, or to look its server up again
+	loads  []load    // the last seconds', oldest first
+}
+
+type load struct {
+	at       time.Time
+	received uint64
 }
 
 type room struct {
-	exit *egress.Exit
-	vpn  int64 // 0 = none
+	exit   *egress.Exit
+	choice string // "" = no VPN
+	server string // the one its choice came to; "" without one
 }
 
-// Info is a VPN without its secrets.
-type Info struct {
-	ID      int64    `json:"id"`
-	Name    string   `json:"name"`
-	Server  string   `json:"server"`  // host:port
-	Country string   `json:"country"` // where its last test came out, like "SE"; "" if unknown
-	State   State    `json:"state"`   // "" while nothing uses it
-	Rooms   []string `json:"rooms"`   // switched to it
+// service is whose VPN it is, as far as its config says.
+func (e *entry) service() string {
+	switch {
+	case e.Provider != "":
+		return e.Provider
+	case looksLikeProton(e.cfg):
+		return proton
+	}
+	return "other"
 }
 
 var (
@@ -84,15 +107,17 @@ const (
 	maxVPNs    = 200
 	openTime   = 5 * time.Second
 	retryEvery = 10 * time.Second
-	// A VPN that is down has its server's name looked up again this often.
+	// A server that is down has its name looked up again this often.
 	resolveEvery = time.Minute
+	loadOver     = 5 // seconds a connection's load is counted over
 )
 
 // NewManager reads the VPNs and the rooms' choices. Nothing is connected
 // before Run; rooms with a VPN have no way out until then.
 func NewManager(ctx context.Context, s *store.Store) (*Manager, error) {
-	m := &Manager{store: s, traceURL: traceURL, vpns: map[int64]*entry{}, rooms: map[string]*room{},
-		stranger: egress.NewExit(egress.Direct)}
+	m := &Manager{store: s, traceURL: traceURL, speedURL: speedURL, relaysURL: mullvadURL,
+		vpns: map[int64]*entry{}, conns: map[string]*connection{}, rooms: map[string]*room{},
+		failed: map[string]time.Time{}, stranger: egress.NewExit(egress.Direct)}
 	list, err := s.VPNs(ctx)
 	if err != nil {
 		return nil, err
@@ -104,163 +129,251 @@ func NewManager(ctx context.Context, s *store.Store) (*Manager, error) {
 		}
 		m.vpns[v.ID] = &entry{VPN: v, cfg: cfg, broken: err != nil}
 	}
+	relays, at, err := s.VPNList(ctx, mullvad)
+	if err != nil {
+		return nil, err
+	}
+	if relays != "" {
+		if err := json.Unmarshal([]byte(relays), &m.relays); err != nil {
+			slog.Error("unusable list of VPN servers", "err", err)
+		}
+		m.relaysAt = time.Unix(at, 0)
+	}
+	if m.measured, err = s.VPNMeasured(ctx); err != nil {
+		return nil, err
+	}
+	m.listServersLocked()
 	chosen, err := s.RoomVPNs(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for name, id := range chosen {
-		m.rooms[name] = &room{exit: egress.NewExit(way{m, id}), vpn: id}
-		m.vpns[id].state = Connecting
+	for name, choice := range chosen {
+		server := choice
+		if isPlace(choice) {
+			server = m.bestLocked(nil, choice, "")
+		}
+		m.rooms[name] = &room{exit: egress.NewExit(way{m, server}), choice: choice, server: server}
 	}
 	return m, nil
 }
 
-// Run connects the VPNs rooms are switched to and watches them until ctx
-// ends.
+// Run connects the servers rooms use and watches them until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
-	t := time.NewTicker(time.Second)
+	t := time.NewTicker(time.Second / 4)
 	defer t.Stop()
+	var loadList time.Time // next
 	for {
+		if time.Now().After(loadList) {
+			loadList = time.Now().Add(listRetry)
+			go m.freshenRelays(ctx)
+		}
 		m.change.Lock()
 		m.tend(ctx)
 		m.change.Unlock()
-		select {
-		case <-ctx.Done():
-			m.change.Lock()
-			defer m.change.Unlock()
-			for _, e := range m.entries() {
-				m.close(e)
+		// Every second; sooner while someone waits for a connection.
+		for range 4 {
+			select {
+			case <-ctx.Done():
+				m.change.Lock()
+				defer m.change.Unlock()
+				m.stopped = true
+				for id := range m.conns {
+					m.close(id)
+				}
+				return
+			case <-t.C:
 			}
-			return
-		case <-t.C:
+			if m.connecting() {
+				break
+			}
 		}
 	}
+}
+
+func (m *Manager) connecting() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range m.conns {
+		if c.state == Connecting {
+			return true
+		}
+	}
+	return false
+}
+
+// neededLocked are the servers rooms and tests use.
+func (m *Manager) neededLocked() map[string]bool {
+	needed := map[string]bool{}
+	for _, r := range m.rooms {
+		needed[r.server] = true
+	}
+	for id, c := range m.conns {
+		if c.tests > 0 {
+			needed[id] = true
+		}
+	}
+	delete(needed, "")
+	return needed
 }
 
 // tend opens and closes connections as they are needed and looks how they
 // are. Caller holds change.
 func (m *Manager) tend(ctx context.Context) {
-	changed := false
-	for _, e := range m.entries() {
+	m.mu.Lock()
+	needed := m.neededLocked()
+	m.mu.Unlock()
+	changed := m.closeUnused()
+	for id := range needed {
 		m.mu.Lock()
-		needed := e.tests > 0 || len(m.usedByLocked(e.ID)) > 0
-		tun, was := e.tun, e.state
+		c := m.conns[id]
+		s := m.servers[id]
 		m.mu.Unlock()
-		switch {
-		case needed && tun == nil && time.Now().After(e.retry):
-			m.open(ctx, e)
-		case !needed && tun != nil:
-			m.close(e)
-		case tun != nil:
-			state := tun.State()
-			m.setState(e, state)
-			if state == Down && was != Down {
-				m.hangUp(e.ID)
-				e.retry = time.Now().Add(resolveEvery)
-			}
-			if state == Down && time.Now().After(e.retry) {
-				e.retry = time.Now().Add(resolveEvery)
-				ctx, cancel := context.WithTimeout(ctx, openTime)
-				if err := tun.Resolve(ctx); err != nil {
-					slog.Warn("look up a VPN's server", "vpn", e.ID)
-				}
-				cancel()
-			}
+		if c != nil && c.tun != nil && c.state == Down && s != nil &&
+			(s.cfg.Endpoint != c.server.cfg.Endpoint || s.cfg.PublicKey != c.server.cfg.PublicKey) {
+			// Its provider's list has another address for it by now.
+			m.close(id)
+			c = nil
 		}
+		if c == nil || c.tun == nil {
+			if c == nil || time.Now().After(c.retry) {
+				m.open(ctx, id)
+				changed = true
+			}
+			continue
+		}
+		state := c.tun.State()
 		m.mu.Lock()
-		if e.state != was {
+		was := c.state
+		c.state = state
+		c.loads = append(c.loads, load{time.Now(), c.tun.Received()})
+		c.loads = c.loads[max(0, len(c.loads)-loadOver-1):]
+		m.mu.Unlock()
+		if state != was {
 			changed = true
-			if e.tun != nil || e.state == Down {
-				slog.Info("vpn "+string(e.state), "vpn", e.ID)
+			slog.Info("vpn "+string(state), "server", id)
+			if state == Up {
+				m.mu.Lock()
+				delete(m.failed, id)
+				m.mu.Unlock()
+			}
+			if state == Down {
+				m.hangUp(id)
+				c.retry = time.Now().Add(resolveEvery)
 			}
 		}
-		m.mu.Unlock()
+		if state == Down && time.Now().After(c.retry) {
+			c.retry = time.Now().Add(resolveEvery)
+			ctx, cancel := context.WithTimeout(ctx, openTime)
+			if err := c.tun.Resolve(ctx); err != nil {
+				slog.Warn("look up a VPN's server", "server", id)
+			}
+			cancel()
+		}
 	}
-	if changed {
+	if m.moveOn() || changed {
 		m.changed()
 	}
 }
 
-// hangUp ends the connections of the rooms switched to a VPN that stopped
-// answering: nothing else would tell who waits on them.
-func (m *Manager) hangUp(id int64) {
+// moveOn has rooms whose server does not answer go through another one in the
+// country or city they chose. Caller holds change.
+func (m *Manager) moveOn() bool {
+	moving := map[*room]string{}
 	m.mu.Lock()
-	var exits []*egress.Exit
 	for _, r := range m.rooms {
-		if r.vpn == id {
-			exits = append(exits, r.exit)
+		if !isPlace(r.choice) || m.stateLocked(r) != Down {
+			continue
+		}
+		if r.server != "" {
+			m.failed[r.server] = time.Now()
+		}
+		if next := m.bestLocked(r, r.choice, r.server); next != r.server {
+			moving[r] = next
 		}
 	}
 	m.mu.Unlock()
-	for _, exit := range exits {
-		exit.Switch(way{m, id})
+	for r, next := range moving {
+		slog.Info("moved on to another VPN server", "from", r.server, "to", next)
+		m.lead(r, next)
 	}
+	return len(moving) > 0
 }
 
-func (m *Manager) entries() []*entry {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	list := make([]*entry, 0, len(m.vpns))
-	for _, e := range m.vpns {
-		list = append(list, e)
-	}
-	return list
-}
-
-func (m *Manager) setState(e *entry, s State) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	e.state = s
-}
-
-// open connects a VPN that is not. If that fails now, tend tries again.
+// open connects a server that is not. If that fails now, tend tries again.
 // Caller holds change.
-func (m *Manager) open(ctx context.Context, e *entry) {
-	if e.tun != nil {
+func (m *Manager) open(ctx context.Context, id string) {
+	m.mu.Lock()
+	c, s := m.conns[id], m.servers[id]
+	m.mu.Unlock()
+	if c != nil && c.tun != nil {
 		return
 	}
-	err := errors.New("unusable config")
+	if c == nil {
+		c = &connection{}
+	}
+	err := errors.New("it is not there any more")
 	var tun *Tunnel
-	if !e.broken {
+	if s != nil {
 		ctx, cancel := context.WithTimeout(ctx, openTime)
 		defer cancel()
-		tun, err = Open(ctx, e.cfg)
+		tun, err = Open(ctx, s.cfg)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.conns[id] = c
+	c.server = s
 	if err != nil {
-		e.state, e.retry = Down, time.Now().Add(retryEvery)
-		// Without the address: it is the error's, not for the log.
-		var dns *net.DNSError
-		if errors.As(err, &dns) {
-			err = errors.New("the server's name was not found")
+		if c.state != Down {
+			// Without the address: it is the error's, not for the log.
+			var dns *net.DNSError
+			if errors.As(err, &dns) {
+				err = errors.New("the server's name was not found")
+			}
+			slog.Warn("open VPN", "server", id, "err", err)
 		}
-		slog.Warn("open VPN", "vpn", e.ID, "err", err)
+		c.state, c.retry = Down, time.Now().Add(retryEvery)
 		return
 	}
-	e.tun, e.state, e.retry = tun, Connecting, time.Time{}
+	c.tun, c.state, c.retry, c.loads = tun, Connecting, time.Time{}, nil
 }
 
-// close ends a VPN's connection. Caller holds change.
-func (m *Manager) close(e *entry) {
+// close ends a server's connection. Caller holds change.
+func (m *Manager) close(id string) {
 	m.mu.Lock()
-	tun := e.tun
-	e.tun, e.state, e.retry = nil, "", time.Time{}
+	c := m.conns[id]
+	delete(m.conns, id)
 	m.mu.Unlock()
-	if tun != nil {
-		tun.Close()
+	if c != nil && c.tun != nil {
+		c.tun.Close()
 	}
 }
 
 // closeUnused ends the connections nothing needs any more. Caller holds
 // change.
-func (m *Manager) closeUnused() {
-	for _, e := range m.entries() {
-		m.mu.Lock()
-		needed := e.tests > 0 || len(m.usedByLocked(e.ID)) > 0
-		m.mu.Unlock()
-		if !needed {
-			m.close(e)
+func (m *Manager) closeUnused() bool {
+	m.mu.Lock()
+	needed := m.neededLocked()
+	var unused []string
+	for id := range m.conns {
+		if !needed[id] {
+			unused = append(unused, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range unused {
+		m.close(id)
+	}
+	return len(unused) > 0
+}
+
+// hangUp ends the connections of the rooms on a server that stopped
+// answering: nothing else would tell who waits on them.
+func (m *Manager) hangUp(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, r := range m.rooms {
+		if r.server == id {
+			r.exit.Switch(way{m, id})
 		}
 	}
 }
@@ -271,21 +384,21 @@ func (m *Manager) changed() {
 	}
 }
 
-// way leads through a VPN as it is connected at the moment; nowhere while it
-// is not.
+// way leads through a server as it is connected at the moment; nowhere while
+// it is not.
 type way struct {
-	m  *Manager
-	id int64
+	m      *Manager
+	server string
 }
 
 func (w way) tunnel() (*Tunnel, error) {
 	w.m.mu.Lock()
 	defer w.m.mu.Unlock()
-	e := w.m.vpns[w.id]
-	if e == nil || e.tun == nil || e.state == Down {
+	c := w.m.conns[w.server]
+	if c == nil || c.tun == nil || c.state == Down {
 		return nil, egress.ErrDown
 	}
-	return e.tun, nil
+	return c.tun, nil
 }
 
 func (w way) Lookup(ctx context.Context, host string) ([]netip.Addr, error) {
@@ -323,42 +436,33 @@ func (m *Manager) Exit(name string) (*egress.Exit, error) {
 		return m.roomLocked(name).exit, nil
 	}
 	for _, r := range m.rooms {
-		if r.vpn != 0 {
+		if r.choice != "" {
 			return nil, errors.New("vpn: a client that is none of the rooms, while a room has a VPN")
 		}
 	}
 	return m.stranger, nil
 }
 
-// Use switches a room to a VPN, or to none (0), and ends the connections it
-// has open.
-func (m *Manager) Use(ctx context.Context, name string, id int64) error {
+// Use switches a room to a country ("mullvad:SE"), a city
+// ("mullvad:SE/Gothenburg"), a server's id or no VPN (""), and ends the connections it has open. It does not wait for the server.
+func (m *Manager) Use(ctx context.Context, name, choice string) error {
 	m.change.Lock()
 	defer m.change.Unlock()
 	m.mu.Lock()
-	e := m.vpns[id]
-	was := m.roomLocked(name).vpn
+	r := m.roomLocked(name)
+	known := choice == "" || m.servers[choice] != nil || (isPlace(choice) && len(m.inPlaceLocked(choice)) > 0)
 	m.mu.Unlock()
-	if id != 0 && e == nil {
+	if !known {
 		return ErrNotFound
 	}
-	if id == was {
+	if choice == r.choice {
+		m.goNearer(r)
 		return nil
 	}
-	if err := m.store.SetRoomVPN(ctx, name, id); err != nil {
+	if err := m.store.SetRoomVPN(ctx, name, choice); err != nil {
 		return err
 	}
-	var out egress.Way = egress.Direct
-	if id != 0 {
-		// Open already when the room's next connections come.
-		m.open(ctx, e)
-		out = way{m, id}
-	}
-	m.mu.Lock()
-	r := m.roomLocked(name)
-	r.vpn = id
-	m.mu.Unlock()
-	r.exit.Switch(out)
+	m.switchRoom(r, choice)
 	// What the room opened while it was not recognised.
 	m.stranger.Switch(egress.Direct)
 	m.closeUnused()
@@ -366,43 +470,64 @@ func (m *Manager) Use(ctx context.Context, name string, id int64) error {
 	return nil
 }
 
-// Room is the VPN a room is switched to (0 = none) and how it is.
-func (m *Manager) Room(name string) (id int64, state State) {
+// goNearer has a room that is switched to the same place again go through a
+// server there that was tested to be nearer. Caller holds change.
+func (m *Manager) goNearer(r *room) {
+	if !isPlace(r.choice) {
+		return
+	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if r := m.rooms[name]; r != nil && r.vpn != 0 {
-		return r.vpn, m.vpns[r.vpn].state
+	next := m.bestLocked(r, r.choice, "")
+	ping, was := m.measured[next].Ping, m.measured[r.server].Ping
+	m.mu.Unlock()
+	if next == r.server || ping == 0 || (was > 0 && was <= ping) {
+		return
 	}
-	return 0, ""
+	m.lead(r, next)
+	m.closeUnused()
+	m.changed()
 }
 
-func (m *Manager) usedByLocked(id int64) []string {
-	list := []string{}
-	for name, r := range m.rooms {
-		if r.vpn == id {
-			list = append(list, name)
-		}
-	}
-	slices.Sort(list)
-	return list
-}
-
-func (m *Manager) infoLocked(e *entry) Info {
-	return Info{ID: e.ID, Name: e.Name, Server: e.cfg.Endpoint, Country: e.Country, State: e.state, Rooms: m.usedByLocked(e.ID)}
-}
-
-// List is all VPNs, by name.
-func (m *Manager) List() []Info {
+// switchRoom has a room go out another way from now on. Caller holds change.
+func (m *Manager) switchRoom(r *room, choice string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	list := make([]Info, 0, len(m.vpns))
-	for _, e := range m.vpns {
-		list = append(list, m.infoLocked(e))
+	r.choice = choice
+	server := choice
+	if isPlace(choice) {
+		server = m.bestLocked(r, choice, "")
 	}
-	slices.SortFunc(list, func(a, b Info) int {
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
-	return list
+	m.mu.Unlock()
+	m.lead(r, server)
+}
+
+// lead has a room go out through a server, or without one (""). It is open
+// already when the room's next connections come. Caller holds change.
+func (m *Manager) lead(r *room, server string) {
+	m.mu.Lock()
+	r.server = server
+	m.mu.Unlock()
+	if r.choice == "" {
+		r.exit.Switch(egress.Direct)
+		return
+	}
+	r.exit.Switch(way{m, server})
+	if server != "" {
+		m.open(context.Background(), server)
+	}
+}
+
+// stateLocked is how a room's way out is.
+func (m *Manager) stateLocked(r *room) State {
+	if r.choice == "" {
+		return ""
+	}
+	if c := m.conns[r.server]; c != nil {
+		return c.state
+	}
+	if m.servers[r.server] == nil {
+		return Down
+	}
+	return Connecting
 }
 
 func cleanName(name string) (string, error) {
@@ -413,7 +538,8 @@ func cleanName(name string) (string, error) {
 	return name, nil
 }
 
-// Add saves a WireGuard config under a name.
+// Add saves a WireGuard config under a name. One of Mullvad's is saved as
+// Mullvad, with all its servers.
 func (m *Manager) Add(ctx context.Context, name, config string) (Info, error) {
 	name, err := cleanName(name)
 	if err != nil {
@@ -423,28 +549,61 @@ func (m *Manager) Add(ctx context.Context, name, config string) (Info, error) {
 	if err != nil {
 		return Info{}, &BadRequest{err.Error()}
 	}
-	m.change.Lock()
-	defer m.change.Unlock()
-	entries := m.entries()
-	if len(entries) >= maxVPNs {
-		return Info{}, &BadRequest{fmt.Sprintf("There are %d VPNs already. Remove some first.", len(entries))}
-	}
-	for _, e := range entries {
-		// Two connections as the same client to one server end each other.
-		if e.cfg.PrivateKey == cfg.PrivateKey && e.cfg.Endpoint == cfg.Endpoint {
-			return Info{}, &BadRequest{fmt.Sprintf("This config is saved already, as %s.", e.Name)}
+	e := &entry{VPN: store.VPN{Name: name, Config: config, Country: guessCountry(name, config)}, cfg: cfg}
+	if LooksLikeMullvad(cfg) {
+		relays, err := m.loadRelays(ctx)
+		if err != nil {
+			slog.Warn("load Mullvad's servers", "err", err)
+			return Info{}, &BadRequest{"This looks like a Mullvad config, but Mullvad's list of servers could not be loaded. Try again in a moment."}
+		}
+		if slices.ContainsFunc(relays, func(r relay) bool { return r.PublicKey == cfg.PublicKey.String() }) {
+			e.Provider, e.Country, e.Name = mullvad, "", "Mullvad"
 		}
 	}
-	e := &entry{VPN: store.VPN{Name: name, Config: config}, cfg: cfg}
+	m.change.Lock()
+	defer m.change.Unlock()
+	m.mu.Lock()
+	count := len(m.vpns)
+	for _, other := range m.vpns {
+		if other.cfg.PrivateKey != cfg.PrivateKey {
+			continue
+		}
+		if other.Provider != "" {
+			err = &BadRequest{"This Mullvad key is saved already, with all servers."}
+		} else if other.cfg.Endpoint == cfg.Endpoint && e.Provider == "" {
+			// Two connections as the same client to one server end each other.
+			err = &BadRequest{fmt.Sprintf("This config is saved already, as %s.", other.Name)}
+		}
+	}
+	for n := 2; e.Provider != "" && m.nameTakenLocked(e.Name); n++ {
+		e.Name = fmt.Sprintf("Mullvad %d", n) // another account
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return Info{}, err
+	}
+	if count >= maxVPNs {
+		return Info{}, &BadRequest{fmt.Sprintf("There are %d VPNs already. Remove some first.", count)}
+	}
 	if err := m.store.CreateVPN(ctx, &e.VPN); err != nil {
 		return Info{}, err
 	}
 	m.mu.Lock()
 	m.vpns[e.ID] = e
+	m.listServersLocked()
 	info := m.infoLocked(e)
 	m.mu.Unlock()
 	m.changed()
 	return info, nil
+}
+
+func (m *Manager) nameTakenLocked(name string) bool {
+	for _, e := range m.vpns {
+		if strings.EqualFold(e.Name, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) Rename(ctx context.Context, id int64, name string) (Info, error) {
@@ -452,18 +611,6 @@ func (m *Manager) Rename(ctx context.Context, id int64, name string) (Info, erro
 	if err != nil {
 		return Info{}, err
 	}
-	return m.update(id, func(e *entry) error {
-		if err := m.store.RenameVPN(ctx, id, name); err != nil {
-			return err
-		}
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		e.Name = name
-		return nil
-	})
-}
-
-func (m *Manager) update(id int64, change func(*entry) error) (Info, error) {
 	m.change.Lock()
 	defer m.change.Unlock()
 	m.mu.Lock()
@@ -472,103 +619,156 @@ func (m *Manager) update(id int64, change func(*entry) error) (Info, error) {
 	if e == nil {
 		return Info{}, ErrNotFound
 	}
-	if err := change(e); err != nil {
+	if err := m.store.RenameVPN(ctx, id, name); err != nil {
 		return Info{}, err
 	}
 	m.mu.Lock()
+	e.Name = name
+	m.listServersLocked()
 	info := m.infoLocked(e)
 	m.mu.Unlock()
 	m.changed()
 	return info, nil
 }
 
-// Remove deletes a VPN, unless one of these rooms is switched to it. Others
-// (removed rooms, whose settings are kept) have none if they come back.
+// Remove deletes a VPN, unless one of these rooms is switched to it, or to a
+// country or city only it leads to. Others (removed rooms, whose settings are kept)
+// have none if they come back.
 func (m *Manager) Remove(ctx context.Context, id int64, rooms []string) error {
 	m.change.Lock()
 	defer m.change.Unlock()
 	m.mu.Lock()
 	e := m.vpns[id]
-	used := m.usedByLocked(id)
+	var used []string
+	var moving []*room
+	gone := map[string]*room{}
+	for name, r := range m.rooms {
+		switch {
+		case isPlace(r.choice):
+			list := m.inPlaceLocked(r.choice)
+			if !slices.ContainsFunc(list, func(s *server) bool { return s.vpn == id }) {
+				continue
+			}
+			if slices.ContainsFunc(list, func(s *server) bool { return s.vpn != id }) {
+				if vpnOf(r.server) == id {
+					moving = append(moving, r)
+				}
+				continue
+			}
+		case vpnOf(r.choice) != id:
+			continue
+		}
+		if slices.Contains(rooms, name) {
+			used = append(used, name)
+		} else {
+			gone[name] = r
+		}
+	}
 	m.mu.Unlock()
 	if e == nil {
 		return ErrNotFound
 	}
-	if live := slices.DeleteFunc(slices.Clone(used), func(room string) bool { return !slices.Contains(rooms, room) }); len(live) > 0 {
-		return &InUse{live}
+	if len(used) > 0 {
+		slices.Sort(used)
+		return &InUse{used}
 	}
 	if err := m.store.DeleteVPN(ctx, id); err != nil {
 		return err
 	}
-	m.close(e)
 	m.mu.Lock()
 	delete(m.vpns, id)
-	for _, name := range used {
-		m.rooms[name].vpn = 0
-		m.rooms[name].exit.Switch(egress.Direct)
+	m.listServersLocked()
+	for server := range m.measured {
+		if vpnOf(server) == id {
+			delete(m.measured, server)
+		}
 	}
 	m.mu.Unlock()
+	for name, r := range gone {
+		if err := m.store.SetRoomVPN(ctx, name, ""); err != nil {
+			slog.Error("forget a removed room's VPN", "err", err)
+		}
+		m.switchRoom(r, "")
+	}
+	for _, r := range moving {
+		m.switchRoom(r, r.choice)
+	}
+	m.closeUnused()
 	m.changed()
 	return nil
 }
 
-// TestResult is how a VPN looks from outside.
-type TestResult struct {
-	Address string `json:"address"` // what websites see
-	Country string `json:"country"` // like "SE"; "" if unknown
-}
-
-// Test connects to a VPN, if it is not, and asks a website which address it
-// sees.
-func (m *Manager) Test(ctx context.Context, id int64) (TestResult, error) {
-	ctx, cancel := context.WithTimeout(ctx, connectTime+5*time.Second)
+// Test connects to a server, if it is not, and measures how it does from the
+// inside. That takes some seconds.
+func (m *Manager) Test(ctx context.Context, id string) (TestResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectTime+speedTime+10*time.Second)
 	defer cancel()
 	// The same connection as the rooms': a second one as the same client
 	// would end it.
-	var tun *Tunnel
-	_, err := m.update(id, func(e *entry) error {
-		m.open(ctx, e)
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if e.tun == nil {
-			return ErrNoAnswer
-		}
-		e.tests++
-		tun = e.tun
-		return nil
-	})
-	if err != nil {
-		return TestResult{}, err
+	m.change.Lock()
+	m.mu.Lock()
+	s := m.servers[id]
+	m.mu.Unlock()
+	if s == nil || m.stopped {
+		m.change.Unlock()
+		return TestResult{}, ErrNotFound
 	}
+	m.open(ctx, id)
+	m.mu.Lock()
+	c := m.conns[id]
+	c.tests++
+	tun := c.tun
+	m.mu.Unlock()
+	m.change.Unlock()
+
 	var res TestResult
-	res.Address, res.Country, err = tun.Outside(ctx, m.traceURL)
-	if err != nil {
-		if tun.State() != Up {
-			err = ErrNoAnswer
-		} else {
-			slog.Warn("test VPN", "vpn", id, "err", err)
+	err := ErrNoAnswer
+	if tun != nil {
+		first, cancel := context.WithTimeout(ctx, connectTime+5*time.Second)
+		res, err = tun.outside(first, m.traceURL)
+		cancel()
+		if err != nil {
+			if tun.State() != Up {
+				err = ErrNoAnswer
+			} else {
+				slog.Warn("test VPN", "server", id, "err", err)
+			}
+		} else if res.Speed, err = tun.speed(ctx, m.speedURL); err != nil {
+			slog.Warn("test a VPN's speed", "server", id, "err", err)
+			err = nil // it works, as far as is known
 		}
+	}
+
+	m.change.Lock()
+	defer m.change.Unlock()
+	m.mu.Lock()
+	c.tests--
+	e := m.vpns[s.vpn]
+	m.mu.Unlock()
+	m.closeUnused()
+	if err != nil || e == nil {
+		m.changed()
+		return res, err
 	}
 	// Also when whoever asked is gone.
-	_, endErr := m.update(id, func(e *entry) error {
-		m.mu.Lock()
-		e.tests--
-		m.mu.Unlock()
-		m.closeUnused()
-		if err != nil || res.Country == "" || res.Country == e.Country {
-			return nil
-		}
-		if err := m.store.SetVPNCountry(context.WithoutCancel(ctx), id, res.Country); err != nil {
-			return err
+	ctx = context.WithoutCancel(ctx)
+	m.saveMeasured(ctx, map[string]store.VPNMeasured{id: {Ping: res.Ping, Speed: res.Speed}})
+	if e.Provider == "" && res.Country != "" && res.Country != e.Country {
+		if err := m.store.SetVPNCountry(ctx, e.ID, res.Country); err != nil {
+			return res, err
 		}
 		m.mu.Lock()
 		e.Country = res.Country
+		m.listServersLocked()
 		m.mu.Unlock()
-		return nil
-	})
-	// Removed meanwhile: the answer still holds.
-	if err == nil && !errors.Is(endErr, ErrNotFound) {
-		err = endErr
 	}
-	return res, err
+	m.changed()
+	return res, nil
+}
+
+// vpnOf is the id of a server's VPN; 0 if it is no server's.
+func vpnOf(server string) int64 {
+	id, _, _ := strings.Cut(server, "/")
+	n, _ := strconv.ParseInt(id, 10, 64)
+	return n
 }

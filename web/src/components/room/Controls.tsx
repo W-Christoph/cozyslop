@@ -6,7 +6,7 @@ import { IconButton } from './IconButton'
 import { coverShown } from './SubtitleCover'
 import { useRoomStore } from './RoomContext'
 import { isMuted, setVolume, toggleMuted } from './volume'
-import { vpnLabel } from '../../room/vpn'
+import { countryName } from '../../room/vpn'
 import type { RoomWindow } from '../../pages/RoomPage'
 import styles from './Controls.module.css'
 
@@ -40,7 +40,7 @@ export function Controls({ fullscreen, onStream, userlistHidden, chatOpen, chatV
   const volume = muted ? 0 : preferences.value.volume
   const playing = !store.paused.value && !store.listening.value
   const vpn = store.rights.value.remote ? store.vpn.value : null
-  const vpnChosen = vpn?.choices.find((c) => c.id === vpn.id)
+  const vpnAt = vpn ? countryName(vpn.server?.country ?? vpn.choice.split('/')[0]) || (vpn.server?.name ?? '') : ''
   const upload = store.desktopUpload.value
   const uploading = upload.state === 'uploading'
   return (
@@ -54,8 +54,8 @@ export function Controls({ fullscreen, onStream, userlistHidden, chatOpen, chatV
           aria-haspopup="dialog" onClick={() => onWindow('files')} />}
         {watchlog && <IconButton class={`${styles.quiet} ${window === 'watchlog' ? styles.on : ''}`} icon="watchlog" label="Watchlog"
           aria-haspopup="dialog" onClick={() => onWindow('watchlog')} />}
-        {vpn && <IconButton class={`${styles.quiet} ${window === 'vpn' ? styles.on : ''}`} icon={vpn.id ? 'vpn' : 'vpn-off'} label="VPN"
-          tooltip={vpnChosen ? `VPN: ${vpnLabel(vpnChosen).label}${vpn.state === 'down' ? ' (not connected)' : ''}` : 'VPN: off'}
+        {vpn && <IconButton class={`${styles.quiet} ${window === 'vpn' ? styles.on : ''}`} icon={vpn.choice ? 'vpn' : 'vpn-off'} label="VPN"
+          tooltip={vpn.choice ? `VPN: ${vpnAt || 'on'}${vpn.state === 'down' ? ' (not connected)' : ''}` : 'VPN: off'}
           aria-haspopup="dialog" onClick={() => onWindow('vpn')} />}
         {store.rights.value.admin && <IconButton class={`${styles.quiet} ${window === 'settings' ? styles.on : ''}`} icon="room-settings" label="Room settings"
           aria-haspopup="dialog" onClick={() => onWindow('settings')} />}

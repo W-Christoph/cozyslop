@@ -65,18 +65,13 @@ type welcomeMsg struct {
 	VPN     *RoomVPN       `json:"vpn"` // nil if there is none to switch to
 }
 
-// RoomVPN is the VPN the room's browsing goes through, and the ones it can
-// be switched to (vpn.go).
+// RoomVPN is what the room's browsing goes through, and what it can be
+// switched to (vpn.go).
 type RoomVPN struct {
-	ID      int64       `json:"id"`    // 0 = none
-	State   vpn.State   `json:"state"` // "connecting" | "up" | "down"; "" without one
-	Choices []VPNChoice `json:"choices"`
-}
-
-type VPNChoice struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Country string `json:"country"` // like "SE"; "" if unknown
+	Choice   string          `json:"choice"`   // a country, "mullvad:SE", or a city, "mullvad:SE/Gothenburg", where a server is picked; or a server's id; "" = no VPN
+	State    vpn.State       `json:"state"`    // "connecting" | "up" | "down"; "" without one
+	Server   *vpn.ServerInfo `json:"server"`   // the one the choice came to; nil if there is none any more
+	Services []vpn.Service   `json:"services"` // their servers: vpn_servers
 }
 
 type vpnMsg struct {
@@ -86,9 +81,31 @@ type vpnMsg struct {
 
 // vpnSwitchedMsg tells the others that someone switched the room's VPN.
 type vpnSwitchedMsg struct {
-	Type string `json:"type"` // "vpn_switched"
-	By   string `json:"by"`   // nickname
-	Name string `json:"name"` // "" = no VPN
+	Type    string `json:"type"`    // "vpn_switched"
+	By      string `json:"by"`      // nickname
+	Country string `json:"country"` // "" if unknown, or no VPN
+	Name    string `json:"name"`    // the server's; "" = the country's best, or no VPN
+}
+
+// vpnServersMsg answers a tab's vpn_servers.
+type vpnServersMsg struct {
+	Type    string           `json:"type"` // "vpn_servers"
+	Place   string           `json:"place"`
+	Servers []vpn.ServerInfo `json:"servers"`
+}
+
+// vpnTestedMsg answers a tab's vpn_test, after the vpn and vpn_servers
+// messages with what was measured.
+type vpnTestedMsg struct {
+	Type  string `json:"type"` // "vpn_tested"
+	Place string `json:"place"`
+}
+
+// vpnCheckMsg answers a tab's vpn_check, some times a second until it is done.
+type vpnCheckMsg struct {
+	Type   string `json:"type"`   // "vpn_check"
+	Server string `json:"server"` // the id of the one that is checked
+	vpn.Check
 }
 
 // WatchPlaying is the episode VLC plays on the desktop (watch.go).
@@ -277,7 +294,8 @@ type ClientMsg struct {
 	Type      string `json:"type"`
 	Body      string `json:"body"`      // chat_send, chat_edit, whisper
 	Ref       int64  `json:"ref"`       // the tab's own number for any message, named in the answer (chat_sent, error); 0 = none wanted
-	ID        int64  `json:"id"`        // chat_edit, chat_delete, watch_*: the suggestion; vpn: the VPN, 0 = none
+	ID        int64  `json:"id"`        // chat_edit, chat_delete, watch_*: the suggestion
+	Choice    string `json:"choice"`    // vpn: as in RoomVPN; vpn_servers: a country; vpn_test: a country, a city or a whole service, "mullvad:"
 	Typing    bool   `json:"typing"`    // typing
 	Active    bool   `json:"active"`    // activity
 	Muted     bool   `json:"muted"`     // muted

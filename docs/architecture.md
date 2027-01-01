@@ -172,9 +172,12 @@ from both existing users and numeric account identity keys retained in chat.
   created_at. Kept for 1 hour, at most 1000 per room; media files are deleted
   with their message.
 - `vpns`: id, name (unique), config (the WireGuard file as imported, with its
-  private key), country (where its last test came out), created_at.
-- `room_vpns`: room (primary key), vpn_id. The VPN a room is switched to; no
-  row = none.
+  private key), country (guessed from its name, then where its last test came
+  out), provider (`mullvad` if it leads to all of its servers), created_at.
+- `room_vpns`: room (primary key), choice. What a room is switched to: a
+  country, a city or a server (`docs/api.md`); no row = no VPN.
+- `vpn_lists`: provider (primary key), servers (JSON), fetched_at.
+- `vpn_measured`: server (primary key), ping (ms), speed (bit/s), measured_at.
 
 ### The watchlog's database
 
@@ -367,7 +370,23 @@ the one above.
   25) it refuses there too, so a room cannot reach the VPN's own network.
 - **It fails closed.** While the VPN does not answer, requests get a 502. The
   choices are loaded before the proxy starts, so a restart opens no gap.
-- **Connections.** A VPN is connected while a room is switched to it or an
+- **Mullvad.** One key works at all of Mullvad's servers, and Mullvad publishes
+  their list with addresses and public keys
+  (`api.mullvad.net/www/relays/wireguard/`). So one config is enough: if it is
+  Mullvad's, the others are made from it. The list is saved and loaded again
+  daily. Proton has a key per server, and so a config per server.
+- **Which server.** A country or city stands for the nearest of its servers
+  that were tested, or any of them if none was. If it stops answering, the room
+  goes through another one there, and that one is left out for 10 minutes. A
+  server chosen for itself is never replaced.
+- **Pings** are WireGuard handshakes, one small packet each way. They are only
+  sent when someone presses Test: to one server in each city, or up to 30 in
+  one city. Services do not publish how busy their servers are.
+- **The check** counts what a connection in use loses, which makes a video
+  stutter and which no ping shows: 200 questions in 4 seconds to the VPN's own
+  name server. An answer after more than a second counts as lost. Pings would
+  not do: Proton lets about 5 a second through, whoever they are for.
+- **Connections.** A server is connected while a room is switched to it or an
   admin tests it. Rooms on the same one share the connection: a second with the
   same key would end the first. It counts as down after 25 seconds of sending
   without an answer, or 3 minutes after its last handshake, and the rooms'

@@ -49,7 +49,7 @@ func TestAdminVPNs(t *testing.T) {
 
 	// Managing them is for admins only.
 	for _, call := range []struct{ method, path string }{
-		{"GET", path}, {"POST", path}, {"POST", path + "/zip"}, {"PATCH", path + "/1"}, {"DELETE", path + "/1"}, {"POST", path + "/1/test"},
+		{"GET", path}, {"POST", path}, {"POST", path + "/zip"}, {"PATCH", path + "/1"}, {"DELETE", path + "/1"}, {"POST", path + "/test"}, {"POST", path + "/ping"}, {"GET", path + "/1/servers"},
 	} {
 		a.call(user, call.method, call.path, map[string]any{}, 403, nil)
 		a.call(a.client(), call.method, call.path, map[string]any{}, 401, nil)
@@ -63,21 +63,21 @@ func TestAdminVPNs(t *testing.T) {
 	a.error(admin, "POST", path, map[string]any{"name": "Again", "config": vpnConfig}, 400, "This config is saved already, as Sweden.")
 	a.error(admin, "POST", path, map[string]any{"name": "x", "config": "hello"}, 400, "This is not a WireGuard config.")
 	a.error(admin, "PATCH", path+"/99", map[string]any{"name": "x"}, 404, "That VPN was removed.")
-	a.error(admin, "POST", path+"/99/test", nil, 404, "That VPN was removed.")
+	a.error(admin, "POST", path+"/test", map[string]any{"server": "99"}, 404, "That VPN was removed.")
 	a.call(admin, "PATCH", path+"/1", map[string]any{"name": "Stockholm"}, 200, &made)
 	if made.Name != "Stockholm" {
 		t.Fatalf("renamed: %+v", made)
 	}
 
-	if err := m.Use(context.Background(), "default", made.ID); err != nil {
+	if err := m.Use(context.Background(), "default", "1"); err != nil {
 		t.Fatal(err)
 	}
 	a.error(admin, "DELETE", path+"/1", nil, 409, "In use by default. Switch the room to another VPN, or to none, first.")
 	// The key never comes out again.
-	if body = a.call(admin, "GET", path, nil, 200, nil); strings.Contains(string(body), vpnKey) || !strings.Contains(string(body), `"rooms":["default"]`) {
+	if body = a.call(admin, "GET", path, nil, 200, nil); strings.Contains(string(body), vpnKey) || !strings.Contains(string(body), `"room":"default"`) {
 		t.Fatalf("list: %s", body)
 	}
-	if err := m.Use(context.Background(), "default", 0); err != nil {
+	if err := m.Use(context.Background(), "default", ""); err != nil {
 		t.Fatal(err)
 	}
 	a.call(admin, "DELETE", path+"/1", nil, 204, nil)
@@ -111,6 +111,12 @@ func TestAdminReadVPNZip(t *testing.T) {
 	status, body := send(map[string]string{"mullvad/se-sto-wg-001.conf": "a", "readme.txt": "b", "__MACOSX/._se-sto-wg-001.conf": "c"})
 	if status != http.StatusOK || strings.TrimSpace(body) != `[{"name":"se-sto-wg-001","config":"a"}]` {
 		t.Errorf("%d %s", status, body)
+	}
+	// Mullvad's all have one key, and so one of them stands for all.
+	config := strings.Replace(vpnConfig, "10.2.0.2/32", "10.66.0.2/32\nDNS = 10.64.0.1", 1)
+	status, body = send(map[string]string{"a.conf": config, "b.conf": strings.Replace(config, "127.0.0.1", "127.0.0.2", 1)})
+	if status != 200 || strings.Count(body, `"name"`) != 1 {
+		t.Errorf("Mullvad's: %d %s", status, body)
 	}
 	if status, body = send(map[string]string{"readme.txt": "b"}); status != 400 || !strings.Contains(body, "no .conf files") {
 		t.Errorf("without configs: %d %s", status, body)

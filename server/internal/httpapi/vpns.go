@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -110,11 +111,25 @@ func (s *Server) adminDeleteVPN(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// adminVPNServers lists the servers a VPN leads to.
+func (s *Server) adminVPNServers(w http.ResponseWriter, r *http.Request) {
+	if !s.requireVPNAdmin(w, r) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.vpns.Servers(vpnID(r)))
+}
+
 func (s *Server) adminTestVPN(w http.ResponseWriter, r *http.Request) {
 	if !s.requireVPNAdmin(w, r) {
 		return
 	}
-	res, err := s.vpns.Test(r.Context(), vpnID(r))
+	var req struct {
+		Server string `json:"server"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	res, err := s.vpns.Test(r.Context(), req.Server)
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, res)
@@ -125,6 +140,15 @@ func (s *Server) adminTestVPN(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusBadGateway, "The VPN connects, but websites do not load through it.")
 	}
+}
+
+// adminPingVPNs measures how far the VPNs are, which takes two seconds.
+func (s *Server) adminPingVPNs(w http.ResponseWriter, r *http.Request) {
+	if !s.requireVPNAdmin(w, r) {
+		return
+	}
+	s.vpns.PingAll(r.Context())
+	w.WriteHeader(http.StatusNoContent)
 }
 
 const (
@@ -172,6 +196,14 @@ func (s *Server) adminReadVPNZip(w http.ResponseWriter, r *http.Request) {
 	if len(list) == 0 {
 		writeError(w, http.StatusBadRequest, "There are no .conf files in this ZIP file.")
 		return
+	}
+	// Mullvad's are one key for all its servers: one is enough.
+	first, err := vpn.ParseConfig(list[0].Config)
+	if err == nil && vpn.LooksLikeMullvad(first) && !slices.ContainsFunc(list, func(c config) bool {
+		other, err := vpn.ParseConfig(c.Config)
+		return err != nil || other.PrivateKey != first.PrivateKey
+	}) {
+		list = list[:1]
 	}
 	writeJSON(w, http.StatusOK, list)
 }
